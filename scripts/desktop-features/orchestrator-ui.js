@@ -626,6 +626,8 @@ function codexOrchestratorEnsureNative(R){
   R.useLayoutEffect(function(){
    var el=ref.current,btn=el&&el.closest('button');if(!btn)return;
    btn.removeAttribute('data-composer-navigation-target');btn.setAttribute('data-codex-subagent-trigger','');
+   /* Codex 26.1123 gives the model picker and this picker equal flexible slots, which leaves a wide gap between their labels. Shrink this slot to its label so the model label sits next to it. */
+   try{var wrap=btn.parentElement;while(wrap&&!/flex-\[1_1_fit-content\]/.test(wrap.className+''))wrap=wrap.parentElement;if(wrap){var fit=function(){var w=Math.ceil(Math.max(btn.getBoundingClientRect().width,btn.scrollWidth));if(w>24){wrap.style.setProperty('flex','0 0 auto','important');wrap.style.setProperty('min-width',w+'px','important')}};fit();if(!btn.__codexFitRO&&window.ResizeObserver){btn.__codexFitRO=new ResizeObserver(fit);btn.__codexFitRO.observe(btn)}}}catch(e){}
    btn.setAttribute('data-codex-scope',scopeId||'draft:new');
    if(inst){btn.__codexInst=inst;if(!inst.tk)inst.tk={current:btn};}
    var lbl=codexOrchShortLabel(scopeId);
