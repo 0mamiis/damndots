@@ -5,26 +5,26 @@
 module.exports={picker,slider};
 function picker(s,lit,sub,textClass){
  const BT=String.fromCharCode(96);
- const head=[...s.matchAll(/([\w$]+:)?function(?: ([\w$]+))?\(e\)\{let [\w$,]+=\(0,[\w$]+\.c\)\(\d+\),\{serviceTierDefaults:[\w$]+,conversationId:[\w$]+,hasThreadResumeFailed:[\w$]+,hideLabel:[\w$]+,home:[\w$]+,(?:isCodexHome|surfacePlacement):[\w$]+,permissionsCwdOverride:[\w$]+,permissionsHostId:[\w$]+\}=e,/g)];
+ const head=[...s.matchAll(/([\w$]+:)?function(?: ([\w$]+))?\(e\)\{let [\w$,]+=\(0,[\w$]+\.c\)\(\d+\),\{serviceTierDefaults:[\w$]+,conversationId:[\w$]+,hasThreadResumeFailed:[\w$]+,hideLabel:[\w$]+,(?:fitLabel:[\w$]+,)?(?:leadingAccessory:[\w$]+,)?home:[\w$]+,(?:isCodexHome|surfacePlacement):[\w$]+,permissionsCwdOverride:[\w$]+,permissionsHostId:[\w$]+\}=e,/g)];
  if(head.length!==1)throw Error('Unsupported Codex composer model picker header ('+head.length+')');
  const picker=head[0][2],start=head[0].index+(head[0][1]?head[0][1].length:0),anon=!head[0][2];
- const endRe=anon?/,([\w$]+)\}\}\)\},[\w$]+(?::\(function)?\(e,[\w$]+,[\w$]+\)\{/g:/,([\w$]+)\}function [\w$]+\(e\)\{let\{reasoningEffort:[\w$]+\}=e;return"persistent"===[\w$]+\}/g;endRe.lastIndex=start;
+ const endRe=anon?/([,:])([\w$]+)\}\}\)\},[\w$]+(?::\(function)?\(e,[\w$]+,[\w$]+\)\{/g:/([,:])([\w$]+)\}function [\w$]+\(e\)\{let\{reasoningEffort:[\w$]+\}=e;return"persistent"===[\w$]+\}/g;endRe.lastIndex=start;
  const em=endRe.exec(s);if(!em)throw Error('Unsupported Codex composer model picker end');
- const retVar=em[1],end=em.index+1+retVar.length+1;
+ const delim=em[1],retVar=em[2],end=em.index+1+retVar.length+1;
  let b=s.slice(start,end);
  const rm=b.match(/\(0,([\w$]+)\.useRef\)\(null\)/);if(!rm)throw Error('Unsupported Codex picker React binding');const R=rm[1];
- b=b.slice(0,b.length-(retVar.length+2))+',codexSubagentWrap('+R+',codexSub,'+retVar+',e)}';
+ b=b.slice(0,b.length-(retVar.length+2))+delim+'codexSubagentWrap('+R+',codexSub,'+retVar+',e)}';
  b=sub(b,/permissionsHostId:([\w$]+)\}=e,/g,(m,x)=>'permissionsHostId:'+x+',codexSubagent:codexSub}=e,',1,'picker props');
  b=sub(b,/let ([\w$]+)=(\(0,[\w$]+\.[\w$]+\)\([\w$]+\)),\{modelSettings:([\w$]+),selectComposerModelAndReasoningEffort:/g,(m,v,call,ms)=>'let '+v+'=codexSubagentSelection('+R+',codexSub,'+call+',e.conversationId),{modelSettings:'+ms+',selectComposerModelAndReasoningEffort:',1,'picker model selection');
  b=wrapHotkeys(b);
  b=sub(b,/([\w$]+)=(\(0,[\w$]+\.[\w$]+\)\([\w$]+\.[\w$]+,"composer\.openModelPicker"\))/g,(m,v,call)=>v+'=codexSubagentShortcut(codexSub,'+call+')',1,'picker shortcut');
  {const lm=b.match(/serviceTierAccess:[\w$]+\}=\(0,[\w$]+\.[\w$]+\)\([\w$]+\),[\w$]+=\(0,[\w$]+\.[\w$]+\)\([\w$]+\.[\w$]+,[\w$]+\),[\w$]+=\(0,[\w$]+\.[\w$]+\)\(([\w$]+),([\w$]+)\)/);if(!lm)throw Error('Unsupported Codex picker model list');
   b=sub(b,/\{serviceTierSettings:([\w$]+),setServiceTier:([\w$]+)\}=(\(0,[\w$]+\.[\w$]+\)\([\w$.,?\s]+\))/g,(m,a,c,call)=>'{serviceTierSettings:'+a+',setServiceTier:'+c+'}=codexSubagentTier(codexSub,'+call+','+lm[1]+','+lm[2]+')',1,'picker service tier');}
- {const dn=b.match(/displayName:([\w$]+\?[\w$]+\?\.displayName:[\w$]+\?\.displayName\?\?[\w$]+),serviceTierIconKind/)||b.match(/\{model:[\w$]+,displayName:([\w$]+),serviceTierIconKind:[\w$]+,stripGptPrefix:!0\}/);if(!dn)throw Error('Unsupported Codex picker model label');
+ {const dn=b.match(/displayName:([\w$]+\?[\w$]+\?\.displayName:[\w$]+\?\.displayName(?:\?\?[\w$]+)?),serviceTierIconKind/)||b.match(/\{model:[\w$]+,displayName:([\w$]+),serviceTierIconKind:[\w$]+,stripGptPrefix:!0\}/);if(!dn)throw Error('Unsupported Codex picker model label');
   // The picker's own trigger (modelPickerTriggerConfig) renders selectedLabel; for the subagent instance it becomes the orchestrator label + model.
   b=sub(b,/selectedLabel:([\w$]+)\?(\(0,([\w$]+)\.jsxs\)\("span",\{className:"flex min-w-0 items-center gap-1",children:\[[\w$]+\?null:\(0,[\w$]+\.jsx\)\("span",\{"aria-hidden":"true",children:(?:"🌙"|"\\u\{1F319\}")\}\),(\(0,[\w$]+\.jsx\)\(([\w$]+\.P),\{model:([\w$]+),displayName:[\w$]+\?\.displayName,stripGptPrefix:!0\}\)),(\(0,[\w$]+\.jsx\)\([\w$]+\.O,\{collapse:"none",children:\(0,[\w$]+\.jsx\)\([\w$]+\.A,\{\.\.\.[\w$]+\.h\[([\w$]+)\]\}\)\}\))\]\}\)):void 0,/g,(m,flag,whole,jsx,modelEl,comp,model,eff,effVar)=>'selectedLabel:codexSub?codexSubagentTriggerChild('+R+',(0,'+jsx+'.jsxs)("span",{className:"flex min-w-0 items-center gap-1",children:[(0,'+jsx+'.jsx)("span",{style:{color:"var(--color-text-primary)"},children:codexSubagentModel('+R+','+comp+',{model:'+model+',displayName:'+dn[1]+',stripGptPrefix:!0,labelClassName:"'+textClass+'"})}),'+'codexSubagentEffort('+R+','+eff+','+effVar+')]})):'+flag+'?'+whole+':void 0,',1,'picker trigger label');}
  b=sub(b,/"data-composer-navigation-target":"reasoning"/g,()=>'"data-composer-navigation-target":codexSub?void 0:"reasoning"',3,'picker navigation target');
- b=sub(b,/\(0,([\w$]+)\.jsx\)\(([\w$]+\.[\w$]+),\{((?:openTiming:[\w$]+,)?align:"end",disabled:[\w$]+,headerShortcut:[\w$]+,daybreak:[\w$]+,contentRef:[\w$]+,triggerRef:([\w$]+),)/g,(m,j,k,rest,tref)=>'(0,'+j+'.jsx)('+k+',{codexMenuHeader:(codexBindTrigger('+tref+'),codexSub?codexSubagentHeader('+R+'):void 0),'+rest,1,'picker menu header');
+ b=sub(b,/\(0,([\w$]+)\.jsx\)\(([\w$]+\.[\w$]+),\{((?:openTiming:[\w$]+,)?align:"end",disabled:[\w$]+,headerShortcut:[\w$]+,daybreak:)/g,(m,j,k,rest,off,whole)=>{const t=/triggerRef:([\w$]+),menuFooter:/.exec(whole.slice(off));if(!t)throw Error('Unsupported Codex picker menu header trigger');return '(0,'+j+'.jsx)('+k+',{codexMenuHeader:(codexBindTrigger('+t[1]+'),codexSub?codexSubagentHeader('+R+'):void 0),'+rest;},1,'picker menu header');
  s=anon?s.slice(0,start)+'codexPickerExport('+b+')'+s.slice(end):s.slice(0,start)+b+'try{window.__codexComposerModelPicker='+picker+'}catch(e){}'+s.slice(end);
  s=sub(s,/(shouldReduceMotion:[\w$]+,triggerButton:[\w$]+,triggerRef:[\w$]+)\}=e,/g,(m,x)=>x+',codexMenuHeader:codexMH}=e,',1,'dropdown header prop');
  s=sub(s,/(\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{)(active:[^,]+,(?:openTiming:[^,]+,selectionTiming:[^,]+,triggerRef:[\w$]+,)?(?:compactAutoModel:"auto",selectedModel:[\w$]+,)?fallbackModelLabel:[\w$]+,isExplicitModelSelection:(?:[\w$]+|"model"===[\w$]+),menuFooter:)/g,(m,a,x)=>a+'menuHeader:codexMH,'+x,1,'dropdown menu header');
@@ -86,7 +86,7 @@ function patchAnimatedModelLabel(s){
  else{
   const lt=s.match(/(className:(?:([\w$]+)\.A\.ModelPickerTriggerModelLabel|\(0,[\w$]+\.[\w$]+\)\(([\w$]+)\.A\.ModelPickerTriggerModelLabel,[^}]+?\))(?:,"data-model-selection-label":[\w$]+\.model)?,children:\(0,([\w$]+)\.jsx\)\()([\w$]+\.P)(,\{model:[\w$]+\.model,displayName:[\w$]+\.modelLabel,labelClassName:[\w$]+\.A\.ModelPickerTriggerModelText,stripGptPrefix:!0\})/);
   if(!lt)throw Error('Unsupported Codex trigger model label');
-  const near=s.slice(lt.index,lt.index+1800).match(/\(0,[\w$]+\.jsx\)\(([\w$]+),\{(?:className:[^,]+,)?reasoningEffort:[\w$]+\.reasoningEffort,shouldReduceMotion:([\w$]+)\}\)/);
+  const near=s.slice(lt.index,lt.index+1800).match(/\(0,[\w$]+\.jsx\)\(([\w$]+),\{(?:className:[^,]+,)?reasoningEffort:[\w$]+(?:\.reasoningEffort)?,shouldReduceMotion:([\w$]+)\}\)/);
   if(!near)throw Error('Unsupported Codex trigger effort call');
   modelComp=lt[5];modelLabelWrapCls=cls('ModelPickerTriggerModelLabel');srmVar=near[2];
   s=s.replace(lt[0],lt[1]+'codexNativeModelLabel'+lt[6].replace(/\}$/,',shouldReduceMotion:'+srmVar+'}'));}
