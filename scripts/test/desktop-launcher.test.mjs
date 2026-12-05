@@ -49,7 +49,9 @@ test('windowless launcher forwards codex protocol arguments verbatim without log
   const url='codex://settings/connections?code=secret_oauth_code_123&state=codex_scheme__oauth_s_abc';
   execFileSync(path.join(root,'desktop-launcher.exe'),['--managed','--','--single-argument',url],{windowsHide:true,timeout:20000});
   const received=fs.readFileSync(path.join(app,'args.txt'),'utf8').trim().split(/\r?\n/);
-  assert.deepEqual(received,['--single-argument',url]);
+  const profileArg=received.find(arg=>arg.startsWith('--user-data-dir='));
+  assert(profileArg,'managed launch keeps a private Chromium profile');
+  assert.deepEqual(received.filter(arg=>!arg.startsWith('--user-data-dir=')),['--single-argument',url]);
   const log=fs.readFileSync(path.join(root,'desktop-launcher.log'),'utf8');
   assert.match(log,/args=forwarded/);
   assert.doesNotMatch(log,/secret_oauth_code_123|oauth_s_abc/);

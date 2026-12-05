@@ -852,17 +852,33 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
  function bindingOf(c,name){var v=c&&c[name],d=DEFAULT_BINDINGS[name];if(typeof v==='boolean')return {on:v,key:d.key,zone:d.zone};if(v&&typeof v==='object'&&typeof v.on==='boolean'&&KEYS.indexOf(v.key)>=0&&ZONES.indexOf(v.zone)>=0)return v;return d}
  function keyOf(e){var ctrl=e.ctrlKey||e.metaKey,sh=e.shiftKey,al=e.altKey;if(al&&(ctrl||sh))return 'other';if(al)return 'alt';if(ctrl&&sh)return 'ctrl+shift';if(ctrl)return 'ctrl';if(sh)return 'shift';return 'none'}
  // The picker button shows the orchestrator mode, the model name and the thinking level as separate labels; the pointer belongs to the nearest one.
- function zoneOf(t,x){
-  // Codex 26.1201 keeps a hidden sizing copy of the label inside the button; use the copy that is actually drawn.
-  var vis=function(sel){var all=t.querySelectorAll(sel);for(var i=0;i<all.length;i++){if(all[i].getBoundingClientRect().width>0)return all[i]}return null};
-  var regs=[],mode=vis('[data-codex-orchestrator-label] > [class*="ModelPickerTriggerEffortLabel"]'),model=vis('[data-codex-model-blur-label]');
-  if(mode)regs.push(['mode',mode]);if(model)regs.push(['model',model]);
-  var labels=t.querySelectorAll('[class*="ModelPickerTriggerEffortLabel"]');
-  var hasThinking=false;for(var i=0;i<labels.length;i++){var l=labels[i];if(!l.getBoundingClientRect().width||l.hasAttribute('data-codex-model-blur-label')||l.parentElement&&l.parentElement.hasAttribute('data-codex-orchestrator-label'))continue;regs.push(['thinking',l]);hasThinking=true;break}
-  // Codex 26.1201 renders a settled thinking level as a plain span next to the model group, without the effort-label class.
-  if(!hasThinking){var tl=t.querySelectorAll('[class*="ModelPickerTriggerLabel-"] > :not([class*="ModelPickerTriggerModelGroup"])');for(var k=0;k<tl.length;k++){if(!tl[k].getBoundingClientRect().width||tl[k].closest('[class*="invisible"]'))continue;regs.push(['thinking',tl[k]]);break}}
+ function zoneOf(t,x,target){
+  // Sizing copies can have a layout box even though their labels are hidden.
+  function visible(sel,filter){
+   return Array.from(t.querySelectorAll(sel)).find(function(el){
+    return (!filter||filter(el))&&el.getBoundingClientRect().width>0&&
+      !el.closest('.sr-only, .invisible')&&(!el.checkVisibility||el.checkVisibility({visibilityProperty:true}));
+   });
+  }
+  var mode=visible('[data-codex-orchestrator-label] > [class*="ModelPickerTriggerEffortLabel"]');
+  var model=visible('[data-codex-model-blur-label]');
+  var thinking=visible('[class*="ModelPickerTriggerEffortLabel"]',function(el){
+   return !el.closest('[data-codex-model-blur-label]')&&el!==mode&&
+     !(el.parentElement&&el.parentElement.hasAttribute('data-codex-orchestrator-label'));
+  });
+  // The main picker can render settled thinking as a plain span beside the model group.
+  thinking=thinking||visible('[class*="ModelPickerTriggerLabel-"] > :not([class*="ModelPickerTriggerModelGroup"])');
+  if(thinking){
+   var bounds=thinking.getBoundingClientRect();
+   // The animated model label can extend into this box. The thinking label owns the overlap.
+   if(thinking.contains(target)||(x>=bounds.left&&x<=bounds.right))return 'thinking';
+  }
+  var regs=[];
+  if(mode)regs.push(['mode',mode]);
+  if(model)regs.push(['model',model]);
+  if(thinking)regs.push(['thinking',thinking]);
   // The Fast icon sits left of the model name and is only drawn while Fast is on; the strip at the left edge of the model name counts as Fast either way. On the orchestrator picker the icon sits between the mode label and the model name (moved there with CSS), so only the strip around it counts.
-  if(model){var mb=model.getBoundingClientRect(),ic=t.querySelector('[class*="ModelPickerTriggerInlineModeIcon"]'),ib=ic&&ic.getBoundingClientRect();var hasIcon=!!(ib&&ib.width),lo=mode?(hasIcon?ib.left-3:mb.left-3):-1e9,hi=hasIcon?ib.right+3:mb.left+6;if(mb.width&&x>=lo&&x<=hi)return 'fast'}
+  if(model){var mb=model.getBoundingClientRect(),ic=visible('[class*="ModelPickerTriggerInlineModeIcon"]'),ib=ic&&ic.getBoundingClientRect();var hasIcon=!!(ib&&ib.width),lo=mode?(hasIcon?ib.left-3:mb.left-3):-1e9,hi=hasIcon?ib.right+3:mb.left+6;if(mb.width&&x>=lo&&x<=hi)return 'fast'}
   var best=null,bd=1e9;
   regs.forEach(function(r){var b=r[1].getBoundingClientRect();if(!b.width)return;var d=x<b.left?b.left-x:x>b.right?x-b.right:0;if(d<bd){bd=d;best=r[0]}});
   return best;
@@ -889,7 +905,7 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
   if(!sub&&!main)return;
   if(t.getAttribute('aria-expanded')==='true')return;
   var d=e.deltaY||e.deltaX,dir=d<0?1:d>0?-1:0;if(!dir)return;
-  var which=sub?'sub':'main',action=pickAction(c,keyOf(e),zoneOf(t,e.clientX),sub);
+  var which=sub?'sub':'main',action=pickAction(c,keyOf(e),zoneOf(t,e.clientX,e.target),sub);
   if(!action)return;
   var inst=pickInst(t,which),H=inst&&inst.handlers||(window.__codexPickerHandlers&&window.__codexPickerHandlers[which]),fn=H&&H[dir>0?'composer.increaseReasoningEffort':'composer.decreaseReasoningEffort'];
   if(action==='thinking'&&typeof fn!=='function'&&!(inst&&inst.sel)&&!(window.__codexPickerSel&&window.__codexPickerSel[which]))return;
