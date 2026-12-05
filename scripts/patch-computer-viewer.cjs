@@ -20,7 +20,7 @@ if(!unified&&(!view||!panel))throw Error('Codex computer viewer bundles missing'
 if(unified)patch('webview/assets/'+unified,s=>{
  if(s.includes('/* damndots-cua-computer-v2 */'))return s;
  // Codex 26.1029 inlines the endpoint builder and the host allow-list in one connect function.
- const re=/let ([\w$]+)=new URL\(([\w$]+)\);if\([^;]*?Unsupported computer backend"\);let ([\w$]+)=new URL\(\(0,[\w$]+\.[\w$]+\)\(\2(?:,[\w$]+)?\)\);/;
+ const re=/let ([\w$]+)=new URL\(([\w$]+)\);if\([^;]*?Unsupported computer backend"\);let ([\w$]+)=(?:new URL\(\(0,[\w$]+\.[\w$]+\)\(\2(?:,[\w$]+)?\)\)|\(0,[\w$]+\.[\w$]+\)\(\1\));/;
  const m=s.match(re);if(!m)throw Error('Unsupported computer endpoint builder');
  return s.replace(re,()=>'let '+m[3]+'=new URL("https://localhost:'+port+'/backend-api/tbo/computer/sessions");/* damndots-cua-computer-v2 */');
 });

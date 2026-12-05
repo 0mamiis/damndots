@@ -22,20 +22,24 @@ function picker(s,lit,sub,textClass){
   b=sub(b,/\{serviceTierSettings:([\w$]+),setServiceTier:([\w$]+)\}=(\(0,[\w$]+\.[\w$]+\)\([\w$.,?\s]+\))/g,(m,a,c,call)=>'{serviceTierSettings:'+a+',setServiceTier:'+c+'}=codexSubagentTier(codexSub,'+call+','+lm[1]+','+lm[2]+')',1,'picker service tier');}
  {const dn=b.match(/displayName:([\w$]+\?[\w$]+\?\.displayName:[\w$]+\?\.displayName(?:\?\?[\w$]+)?),serviceTierIconKind/)||b.match(/\{model:[\w$]+,displayName:([\w$]+),serviceTierIconKind:[\w$]+,stripGptPrefix:!0\}/);if(!dn)throw Error('Unsupported Codex picker model label');
   // The picker's own trigger (modelPickerTriggerConfig) renders selectedLabel; for the subagent instance it becomes the orchestrator label + model.
-  b=sub(b,/selectedLabel:([\w$]+)\?(\(0,([\w$]+)\.jsxs\)\("span",\{className:"flex min-w-0 items-center gap-1",children:\[[\w$]+\?null:\(0,[\w$]+\.jsx\)\("span",\{"aria-hidden":"true",children:(?:"🌙"|"\\u\{1F319\}")\}\),(\(0,[\w$]+\.jsx\)\(([\w$]+\.P),\{model:([\w$]+),displayName:[\w$]+\?\.displayName,stripGptPrefix:!0\}\)),(\(0,[\w$]+\.jsx\)\([\w$]+\.O,\{collapse:"none",children:\(0,[\w$]+\.jsx\)\([\w$]+\.A,\{\.\.\.[\w$]+\.h\[([\w$]+)\]\}\)\}\))\]\}\)):void 0,/g,(m,flag,whole,jsx,modelEl,comp,model,eff,effVar)=>'selectedLabel:codexSub?codexSubagentTriggerChild('+R+',(0,'+jsx+'.jsxs)("span",{className:"flex min-w-0 items-center gap-1",children:[(0,'+jsx+'.jsx)("span",{style:{color:"var(--color-text-primary)"},children:codexSubagentModel('+R+','+comp+',{model:'+model+',displayName:'+dn[1]+',stripGptPrefix:!0,labelClassName:"'+textClass+'"})}),'+'codexSubagentEffort('+R+','+eff+','+effVar+')]})):'+flag+'?'+whole+':void 0,',1,'picker trigger label');}
+  b=sub(b,/selectedLabel:(?:([\w$]+)\?\?\()?([\w$]+)\?(\(0,([\w$]+)\.jsxs\)\("span",\{className:"flex min-w-0 items-center gap-1",children:\[[\w$]+\?null:\(0,[\w$]+\.jsx\)\("span",\{"aria-hidden":"true",children:(?:"🌙"|"\\u\{1F319\}")\}\),(\(0,[\w$]+\.jsx\)\(([\w$]+\.P),\{model:([\w$]+),displayName:[\w$]+\?\.displayName,stripGptPrefix:!0\}\)),(\(0,[\w$]+\.jsx\)\([\w$]+\.O,\{collapse:"none",children:\(0,[\w$]+\.jsx\)\([\w$]+\.A,\{\.\.\.[\w$]+\.h\[([\w$]+)\]\}\)\}\))\]\}\)):void 0\)?,/g,(m,pre,flag,whole,jsx,modelEl,comp,model,eff,effVar)=>'selectedLabel:codexSub?codexSubagentTriggerChild('+R+',(0,'+jsx+'.jsxs)("span",{className:"flex min-w-0 items-center gap-1",children:[(0,'+jsx+'.jsx)("span",{style:{color:"var(--color-text-primary)"},children:codexSubagentModel('+R+','+comp+',{model:'+model+',displayName:'+dn[1]+',stripGptPrefix:!0,labelClassName:"'+textClass+'"})}),'+'codexSubagentEffort('+R+','+eff+','+effVar+')]})):'+(pre?pre+'??(':'')+flag+'?'+whole+':void 0'+(pre?')':'')+',',1,'picker trigger label');}
  b=sub(b,/"data-composer-navigation-target":"reasoning"/g,()=>'"data-composer-navigation-target":codexSub?void 0:"reasoning"',3,'picker navigation target');
- b=sub(b,/\(0,([\w$]+)\.jsx\)\(([\w$]+\.[\w$]+),\{((?:openTiming:[\w$]+,)?align:"end",disabled:[\w$]+,headerShortcut:[\w$]+,daybreak:)/g,(m,j,k,rest,off,whole)=>{const t=/triggerRef:([\w$]+),menuFooter:/.exec(whole.slice(off));if(!t)throw Error('Unsupported Codex picker menu header trigger');return '(0,'+j+'.jsx)('+k+',{codexMenuHeader:(codexBindTrigger('+t[1]+'),codexSub?codexSubagentHeader('+R+'):void 0),'+rest;},1,'picker menu header');
+ b=sub(b,/\(0,([\w$]+)\.jsx\)\(([\w$]+(?:\.[\w$]+)?),\{((?:portalContainer:[\w$]+,)?(?:openTiming:[\w$]+,)?align:"end",disabled:[\w$]+,(?:headerShortcut:[\w$]+,)?daybreak:)/g,(m,j,k,rest,off,whole)=>{const t=/triggerRef:([\w$]+),menuFooter:/.exec(whole.slice(off));if(!t)throw Error('Unsupported Codex picker menu header trigger');return '(0,'+j+'.jsx)('+k+',{codexMenuHeader:(codexBindTrigger('+t[1]+'),codexSub?codexSubagentHeader('+R+'):void 0),'+rest;},1,'picker menu header');
  {const lead=b.match(/leading:([\w$]+),preferNaturalWidth/);if(lead)b=b.replace(lead[0],'leading:codexSub?void 0:'+lead[1]+',preferNaturalWidth');}
  s=anon?s.slice(0,start)+'codexPickerExport('+b+')'+s.slice(end):s.slice(0,start)+b+'try{window.__codexComposerModelPicker='+picker+'}catch(e){}'+s.slice(end);
  s=sub(s,/(shouldReduceMotion:[\w$]+,triggerButton:[\w$]+,triggerRef:[\w$]+)\}=e,/g,(m,x)=>x+',codexMenuHeader:codexMH}=e,',1,'dropdown header prop');
  s=sub(s,/(\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{)(active:[^,]+,(?:openTiming:[^,]+,selectionTiming:[^,]+,triggerRef:[\w$]+,)?(?:compactAutoModel:"auto",selectedModel:[\w$]+,)?fallbackModelLabel:[\w$]+,isExplicitModelSelection:(?:[\w$]+|"model"===[\w$]+),menuFooter:)/g,(m,a,x)=>a+'menuHeader:codexMH,'+x,1,'dropdown menu header');
- s=sub(s,/(\(0,[\w$]+\.jsx\)\([\w$]+\.Y,\{)((?:openTiming:[\w$]+,selectionTiming:[\w$]+,)?(?:compactAutoModel:"auto",)?contentRef:[\w$]+,disabled:[\w$]+,isExplicitModelSelection:(?:[\w$]+|"model"===[\w$]+),keepSimpleView:(?:[\w$]+|null!=[\w$]+),menuFooter:)/g,(m,a,x)=>a+'menuHeader:codexMH,'+x,1,'dropdown unified menu header');
+ s=sub(s,/(\(0,[\w$]+\.jsx\)\([\w$]+\.Y,\{)((?:guide:[\w$]+,)?(?:portalContainer:[\w$]+,)?(?:openTiming:[\w$]+,selectionTiming:[\w$]+,)?(?:compactAutoModel:"auto",)?contentRef:[\w$]+,disabled:[\w$]+,isExplicitModelSelection:(?:[\w$]+|"model"===[\w$]+),(?:keepSimpleView:(?:[\w$]+|null!=[\w$]+),)?menuFooter:)/g,(m,a,x)=>a+'menuHeader:codexMH,'+x,1,'dropdown unified menu header');
  return s+'\n'+helpers(BT)+'try{window.__codexModelTextClass="'+textClass+'"}catch(e){}\n';
 }
 function wrapHotkeys(src){
  const startRe=/(\(0,[\w$]+\.[\w$]+\))\("(composer\.(?:openModelPicker|toggleFastMode|increaseReasoningEffort|decreaseReasoningEffort|cycleReasoningEffort))",/g;
  const matches=[...src.matchAll(startRe)];
- if(matches.length!==5)throw Error('Unsupported Codex picker hotkeys');
+ // Codex 26.1201 registers the three reasoning-effort hotkeys as (0,X.Kr)(V.id,V.run,options).
+ const idRe=/(\(0,[\w$]+\.[\w$]+\))\(([\w$]+)\.id,\2\.run,([\w$]+)\)/g,idHits=[...src.matchAll(idRe)];
+ if(matches.length+idHits.length!==5)throw Error('Unsupported Codex picker hotkeys');
+ if(idHits.length)src=src.replace(idRe,(m,call,v,opts)=>call+'('+v+'.id,codexSubagentHotkey(codexSub,'+v+'.id,'+v+'.run),codexSub?{enabled:!1}:'+opts+')');
+ const again=[...src.matchAll(startRe)];if(again.length!==matches.length)throw Error('Unsupported Codex picker hotkeys');matches.splice(0,matches.length,...again);
  let out='',pos=0;
  for(const m of matches){
   const argStart=m.index+m[0].length;
@@ -72,7 +76,25 @@ function patchAnimatedModelLabel(s){
  const legacyEffRe=/function ([\w$]+)\(e\)\{let [\w$,]+=\(0,[\w$]+\.c\)\(\d+\),\{reasoningEffort:[\w$]+,shouldReduceMotion:[\w$]+\}=e,[\w$]+=\(0,([\w$]+\.[\w$]+)\)\(\),[\w$]+=\(0,([\w$]+)\.useRef\)\(null\)[\s\S]{1,1200}?!\(0,([\w$]+\.[\w$]+)\)\(\)\?\{\.\.\.([\w$]+),easing:"ease-out"\}:[\w$]+;[\s\S]{1,400}?useEffectEvent\)\([\w$]+\);[\s\S]{1,200}?=\(0,([\w$]+\.[\w$]+)\)\([\w$]+\);[\s\S]{1,900}?=\(0,([\w$]+\.[\w$]+)\)\([\w$]+,[\w$]+\)[\s\S]{1,400}?className:"(ModelPickerTriggerEffortViewport-[\w-]+)",children:\(0,([\w$]+)\.jsx\)\("span",\{ref:[\w$]+,className:"(ModelPickerTriggerEffortLayers-[\w-]+)"[\s\S]{1,300}?\(0,[\w$]+\.jsxs\)\(([\w$]+\.[\w$]+),\{ref:[\w$]+,className:"(ModelPickerTriggerEffortLabel-[\w-]+)",collapse:"none"[\s\S]{1,300}?function [\w$]+\(e\)\{let\[[\w$]+,[\w$]+\]=e;return\(0,[\w$]+\.jsx\)\("span",\{className:"(ModelPickerTriggerEffortText-[\w-]+)"[\s\S]{1,300}?function ([\w$]+)\(e\)\{return e\.cancel\(\)\}function ([\w$]+)\(e\)\{e\.onfinish=null;[\s\S]{1,300}?e\.cancel\(\)\}/;
  // 26.1111 moved the trigger classes into a css-module namespace: className:y.A.ModelPickerTriggerEffortViewport
  const modernEffRe=/function ([\w$]+)\(e\)\{let [\w$,]+=\(0,[\w$]+\.c\)\(\d+\),\{(?:className:[\w$]+,)?reasoningEffort:[\w$]+,shouldReduceMotion:[\w$]+\}=e,[\w$]+=\(0,([\w$]+\.[\w$]+)\)\(\),[\w$]+=\(0,([\w$]+)\.useRef\)\(null\),[\w$]+=\(0,[\w$]+\.useRef\)\(null\)[\s\S]{1,2600}?!\(0,([\w$]+\.[\w$]+)\)\(\)\?\{\.\.\.([\w$]+),easing:"ease-out"\}:[\w$]+;[\s\S]{1,1000}?useEffectEvent\)\([\w$]+\);[\s\S]{1,1000}?=\(0,([\w$]+\.[\w$]+)\)\([\w$]+\);[\s\S]{1,1000}?=\(0,([\w$]+\.[\w$]+)\)\([\w$]+,[\w$]+\)[\s\S]{1,2600}?className:[\w$]+\.A\.ModelPickerTriggerEffortViewport,children:\(0,([\w$]+)\.jsx\)\("span",\{ref:[\w$]+,className:[\w$]+\.A\.ModelPickerTriggerEffortLayers,children:[\w$]+\}\)\}\)[\s\S]{1,800}?=\(0,[\w$]+\.jsxs\)\(([\w$]+\.[\w$]+),\{ref:[\w$]+,className:(?:[\w$]+\.A\.ModelPickerTriggerEffortLabel|[\w$]+),collapse:"none"[\s\S]{1,800}?function [\w$]+\(e\)\{let\[[\w$]+,[\w$]+\]=e;return\(0,[\w$]+\.jsx\)\("span",\{className:[\w$]+\.A\.ModelPickerTriggerEffortText[\s\S]{1,800}?function ([\w$]+)\(e\)\{return e\.cancel\(\)\}function ([\w$]+)\(e\)\{e\.onfinish=null;/;
- const legacyMatch=s.match(legacyEffRe),modernMatch=legacyMatch?null:s.match(modernEffRe);
+
+ // Codex 26.1201 moved the animation options into a helper (function I(){return(0,X)()?P:{...P,easing:"ease-out"}}), so the
+ // one-piece regex no longer matches. Extract each binding separately, preferring definitions nearest the effort component.
+ const effV3=()=>{
+  const vp=s.indexOf('.A.ModelPickerTriggerEffortViewport,children:');if(vp<0)return null;
+  const fnRe=/function ([\w$]+)\(e\)\{let [\w$,]+=\(0,[\w$]+\.c\)\(\d+\),\{(?:className:[\w$]+,)?reasoningEffort:[\w$]+,shouldReduceMotion:[\w$]+\}=e,[\w$]+=\(0,([\w$]+\.[\w$]+)\)\(\),[\w$]+=\(0,([\w$]+)\.useRef\)\(null\)/g;
+  let fm,fn=null;while((fm=fnRe.exec(s))&&fm.index<vp)fn=fm;if(!fn)return null;
+  const body=s.slice(fn.index,vp+1200);
+  const near=re=>{const g=new RegExp(re.source,'g');let best=null,m;while((m=g.exec(s)))if(!best||Math.abs(m.index-vp)<Math.abs(best.index-vp))best=m;return best;};
+  const anim=near(/function [\w$]+\(\)\{return\(0,([\w$]+\.[\w$]+)\)\(\)\?([\w$]+):\{\.\.\.\2,easing:"ease-out"\}\}/);
+  const ro=body.match(/useEffectEvent\)\([\w$]+\);[\s\S]{1,600}?=\(0,([\w$]+\.[\w$]+)\)\([\w$]+\);/);
+  const mr=body.match(/=\(0,([\w$]+\.[\w$]+)\)\([\w$]+,[\w$]+\),[\w$]+\[\d+\]=/);
+  const jx=body.match(/\(0,([\w$]+)\.jsx\)\("span",\{className:[\w$]+\.A\.ModelPickerTriggerEffortViewport/);
+  const cc=body.match(/\(0,[\w$]+\.jsxs\)\(([\w$]+\.[\w$]+),\{ref:[\w$]+,className:[\w$]+,collapse:"none"/);
+  const cancel=near(/function ([\w$]+)\(e\)\{return e\.cancel\(\)\}/),commit=near(/function ([\w$]+)\(e\)\{e\.onfinish=null;/);
+  if(!anim||!ro||!mr||!jx||!cc||!cancel||!commit)return null;
+  const out=[null,fn[1],fn[2],fn[3],anim[1],anim[2],ro[1],mr[1],jx[1],cc[1],cancel[1],commit[1]];out.index=fn.index;return out;
+ };
+ const legacyMatch=s.match(legacyEffRe),modernMatch=legacyMatch?null:(s.match(modernEffRe)||effV3());
  if(!legacyMatch&&!modernMatch)throw Error('Unsupported Codex animated effort label');
  const cls=n=>{const x=s.match(new RegExp(n+':"([^"]+)"'));if(!x)throw Error('Unsupported Codex effort class '+n);return x[1]};
  let effFn,useIntl,R,linEasing,animOpts,useRO,mergeRefs,viewportCls,jsxMod,layersCls,collapseComp,labelCls,textCls,cancelFn,commitFn;
