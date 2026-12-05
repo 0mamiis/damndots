@@ -853,7 +853,9 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
  function keyOf(e){var ctrl=e.ctrlKey||e.metaKey,sh=e.shiftKey,al=e.altKey;if(al&&(ctrl||sh))return 'other';if(al)return 'alt';if(ctrl&&sh)return 'ctrl+shift';if(ctrl)return 'ctrl';if(sh)return 'shift';return 'none'}
  // The picker button shows the orchestrator mode, the model name and the thinking level as separate labels; the pointer belongs to the nearest one.
  function zoneOf(t,x){
-  var regs=[],mode=t.querySelector('[data-codex-orchestrator-label] > [class*="ModelPickerTriggerEffortLabel"]'),model=t.querySelector('[data-codex-model-blur-label]');
+  // Codex 26.1201 keeps a hidden sizing copy of the label inside the button; use the copy that is actually drawn.
+  var vis=function(sel){var all=t.querySelectorAll(sel);for(var i=0;i<all.length;i++){if(all[i].getBoundingClientRect().width>0)return all[i]}return null};
+  var regs=[],mode=vis('[data-codex-orchestrator-label] > [class*="ModelPickerTriggerEffortLabel"]'),model=vis('[data-codex-model-blur-label]');
   if(mode)regs.push(['mode',mode]);if(model)regs.push(['model',model]);
   var labels=t.querySelectorAll('[class*="ModelPickerTriggerEffortLabel"]');
   var hasThinking=false;for(var i=0;i<labels.length;i++){var l=labels[i];if(l.hasAttribute('data-codex-model-blur-label')||l.parentElement&&l.parentElement.hasAttribute('data-codex-orchestrator-label'))continue;regs.push(['thinking',l]);hasThinking=true;break}
