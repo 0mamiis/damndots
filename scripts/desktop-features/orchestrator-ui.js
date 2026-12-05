@@ -858,9 +858,9 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
   var regs=[],mode=vis('[data-codex-orchestrator-label] > [class*="ModelPickerTriggerEffortLabel"]'),model=vis('[data-codex-model-blur-label]');
   if(mode)regs.push(['mode',mode]);if(model)regs.push(['model',model]);
   var labels=t.querySelectorAll('[class*="ModelPickerTriggerEffortLabel"]');
-  var hasThinking=false;for(var i=0;i<labels.length;i++){var l=labels[i];if(l.hasAttribute('data-codex-model-blur-label')||l.parentElement&&l.parentElement.hasAttribute('data-codex-orchestrator-label'))continue;regs.push(['thinking',l]);hasThinking=true;break}
+  var hasThinking=false;for(var i=0;i<labels.length;i++){var l=labels[i];if(!l.getBoundingClientRect().width||l.hasAttribute('data-codex-model-blur-label')||l.parentElement&&l.parentElement.hasAttribute('data-codex-orchestrator-label'))continue;regs.push(['thinking',l]);hasThinking=true;break}
   // Codex 26.1201 renders a settled thinking level as a plain span next to the model group, without the effort-label class.
-  if(!hasThinking){var tl=t.querySelectorAll('[class*="ModelPickerTriggerLabel-"] > :not([class*="ModelPickerTriggerModelGroup"])');for(var k=0;k<tl.length;k++){if(tl[k].closest('[class*="invisible"]'))continue;regs.push(['thinking',tl[k]]);break}}
+  if(!hasThinking){var tl=t.querySelectorAll('[class*="ModelPickerTriggerLabel-"] > :not([class*="ModelPickerTriggerModelGroup"])');for(var k=0;k<tl.length;k++){if(!tl[k].getBoundingClientRect().width||tl[k].closest('[class*="invisible"]'))continue;regs.push(['thinking',tl[k]]);break}}
   // The Fast icon sits left of the model name and is only drawn while Fast is on; the strip at the left edge of the model name counts as Fast either way. On the orchestrator picker the icon sits between the mode label and the model name (moved there with CSS), so only the strip around it counts.
   if(model){var mb=model.getBoundingClientRect(),ic=t.querySelector('[class*="ModelPickerTriggerInlineModeIcon"]'),ib=ic&&ic.getBoundingClientRect();var hasIcon=!!(ib&&ib.width),lo=mode?(hasIcon?ib.left-3:mb.left-3):-1e9,hi=hasIcon?ib.right+3:mb.left+6;if(mb.width&&x>=lo&&x<=hi)return 'fast'}
   var best=null,bd=1e9;
