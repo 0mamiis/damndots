@@ -91,7 +91,7 @@ else{
  const rs=require('./desktop-features/native-subpicker-rspack.cjs');
  const sliderName=locate(meta,body,{needles:['initialOptionId:','keyboardControlFocused:','onDragToMax'],label:'power slider'}),sliderEntry=assets.async.files[sliderName.replace(/^async\//,'')];
  const textClass=(body.subarray(+sliderEntry.offset,+sliderEntry.offset+sliderEntry.size).toString().match(/ModelPickerTriggerModelText-[\w-]+/)||[])[0];if(!textClass)throw Error('Unsupported Codex model label class');
- patch('webview/assets/'+locate(meta,body,{needles:['composer.cycleReasoningEffort','permissionsHostId:','persistent'],label:'model picker'}),s=>s.includes('function codexSubagentSelection(')?s:rs.picker(s,rep,sub,textClass));
+ patch('webview/assets/'+locate(meta,body,{needles:['composer.openModelPicker','permissionsHostId:','persistent'],label:'model picker'}),s=>s.includes('function codexSubagentSelection(')?s:rs.picker(s,rep,sub,textClass));
  patch('webview/assets/'+sliderName,rs.slider);
 }
 const builds=meta.files['.vite'].files.build.files,main=require('./desktop-build-targets.cjs').mainBuildName(builds,n=>body.subarray(+builds[n].offset,+builds[n].offset+builds[n].size).toString());

@@ -20,6 +20,11 @@ function patchShutdownGuard(source){
  if(source.includes(SHUTDOWN_GUARD_MARKER))return source;
  if(!source.includes('createAppHost('))return source;
  let out=source;
+ // Codex 26.1201 already refuses to open windows while quitting (async function B({forNavigation,...}){if(null==ctx||mgr.appQuitting)return null;...}).
+ // Only the missing local app-server connection check is added there; the older three anchors are then absent.
+ const nativeQuit=/(async function [\w$]+\(\{forNavigation:[\w$]+,startupScreen:[\w$]+,background:[\w$]+,restoreLastRoute:[\w$]+\}=\{\},[\w$]+\)\{if\(null==([\w$]+)\|\|[\w$]+\.appQuitting)\)return null;/g;
+ if([...out.matchAll(nativeQuit)].length===1)out=out.replace(nativeQuit,(_,head,ctx)=>head+'||null!='+ctx+'.appServerConnectionRegistry?.getMaybeConnection&&!'+ctx+'.appServerConnectionRegistry.getMaybeConnection("local"))return null;');
+ else{
  out=replaceUnique(
   out,
   /(async\([\w$]+,[\w$]+\)=>\{try\{)(let ([\w$]+)=([\w$]+)\.getPrimaryWindow\(\)\?\?await [\w$]+\("\/"\);if\(null==\3\)return;)/g,
@@ -38,6 +43,7 @@ function patchShutdownGuard(source){
   (_,head,__,mgr,ctx)=>head+'null=='+ctx+'||'+mgr+'.appQuitting||!'+ctx+'.appServerConnectionRegistry?.getMaybeConnection?.("local")||',
   'ensure-window'
  );
+ }
  out=replaceUnique(
   out,
   /([\w$]+)\.ipcMain\.on\(([\w$.]+),([\w$]+)=>\{if\(!([\w$]+)\(\3\)\)return;let\[([\w$]+)\]=\3\.ports,([\w$]+)=([\w$]+)\(\3\.sender\),([\w$]+)=\6\?\.createAppHost\(\3\.sender\),/g,

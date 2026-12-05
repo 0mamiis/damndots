@@ -61,7 +61,7 @@ function rspackDialogs(source){
  }
  for(const [st,en,go] of spans.reverse()){done++;source=source.slice(0,st)+'(window.__damndotsHideDialogs===true?'+go+'():'+source.slice(st,en)+')'+source.slice(en);}
  // Full-access confirm: (0,X.qf)(host,Cmp,{conversationId:C,onConfirm:HANDLER}); take the whole call by balancing parentheses.
- {const h2=/\(0,([\w$]+)\.qf\)\(([\w$]+),([\w$]+),\{conversationId:([\w$]+),onConfirm:/g;let m2;const sp=[];
+ {const h2=/\(0,([\w$]+)\.qf\)\(([\w$]+),([\w$]+(?:\.[\w$]+)?),\{conversationId:([\w$]+),onConfirm:/g;let m2;const sp=[];
   while((m2=h2.exec(source))){
    if(source.slice(Math.max(0,m2.index-40),m2.index).includes('__damndotsHideDialogs===true?'))continue;
    const op=source.indexOf('(',m2.index+m2[0].indexOf(').qf)')+5);let dd=0,j=op;
