@@ -85,7 +85,14 @@ public static class DotsDesktopLauncher {
  }
  static ProcessStartInfo StartInfo(string exe,string forwardArgs){
   var info=new ProcessStartInfo(exe){UseShellExecute=false,WorkingDirectory=App};
-  if(!string.IsNullOrEmpty(forwardArgs))info.Arguments=forwardArgs;
+  // Keep the managed copy on its own Chromium profile. Sharing the packaged app's user-data directory makes Electron
+  // forward this launch to an already running packaged Codex and exit, leaving the launcher without a patched window.
+  string args=forwardArgs;
+  if(args.IndexOf("--user-data-dir",StringComparison.Ordinal)<0){
+   string profile="\""+Path.Combine(Root,"profile")+"\"";
+   args=string.IsNullOrEmpty(args)?"--user-data-dir="+profile:args+" --user-data-dir="+profile;
+  }
+  if(!string.IsNullOrEmpty(args))info.Arguments=args;
   var file=Path.Combine(Root,"environment.json");
   if(File.Exists(file)){var env=Json(file);foreach(var pair in (Dictionary<string,object>)env["environment"])info.EnvironmentVariables[pair.Key]=Convert.ToString(pair.Value);}
   return info;
