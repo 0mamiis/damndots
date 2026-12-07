@@ -16,25 +16,25 @@ function wrapTurnRequest(s){
   const hosts=legacy;const cv=[...s.slice(Math.max(0,hosts[0].index-1500),hosts[0].index).matchAll(/let (\w+)=\w+\.getConversation\(\w+\),\w+=\1==null\?null:/g)];
   if(cv.length!==1)throw Error('Native conversation boundary missing');
   const durable=hosts[0][2].match(/\|\|(\w+)\.mode===/);if(!durable)throw Error('Native durable boundary missing');
-  return s.replace(hosts[0][0],()=>hosts[0][1]+'=codexOrchestratorTurn('+hosts[0][2]+',('+durable[1]+'.mode==='+BT+'durable'+BT+'?true:null),'+cv[0][1]+'?.latestReasoningEffort)');
+  return s.replace(hosts[0][0],()=>hosts[0][1]+'=codexOrchestratorTurn('+hosts[0][2]+',('+durable[1]+'.mode==='+BT+'durable'+BT+'?true:null),'+cv[0][1]+'?.latestReasoningEffort,'+cv[0][1]+')');
  }
  const compact=[...s.matchAll(/((?:\(0,[\w$]+\.[\w$]+\)|[\w$]+)\(e\.getHostId\(\)\)\|\|"durable"===([\w$]+)\.mode\?[\w$]+:(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+)\([\w$]+,e\.requestClient\.getAppServerVersion\(\)\))/g)];
- if(compact.length===1){const full=compact[0][1],conv=compact[0][2];return s.replace(full,()=>'codexOrchestratorTurn('+full+',('+conv+'.mode==="durable"?true:null),'+conv+'?.latestReasoningEffort)');}
+ if(compact.length===1){const full=compact[0][1],conv=compact[0][2];return s.replace(full,()=>'codexOrchestratorTurn('+full+',('+conv+'.mode==="durable"?true:null),'+conv+'?.latestReasoningEffort,'+conv+')');}
  const modern=[...s.matchAll(/(\w+\(e\.getHostId\(\)\)\|\|(\w+)\.mode===\x60durable\x60\?\w+:\w+\(\w+,e\.requestClient\.getAppServerVersion\(\)\))/g)];
  if(modern.length!==1)throw Error('Unsupported native turn request boundary');
  const full=modern[0][1],conv=modern[0][2];
- return s.replace(full,()=>'codexOrchestratorTurn('+full+',('+conv+'.mode==='+BT+'durable'+BT+'?true:null),'+conv+'?.latestReasoningEffort)');
+ return s.replace(full,()=>'codexOrchestratorTurn('+full+',('+conv+'.mode==='+BT+'durable'+BT+'?true:null),'+conv+'?.latestReasoningEffort,'+conv+')');
 }
 function wrapMainTurnPaths(s){
  const steer=/(:([\w$]+)\.sendRequest\("turn\/steer",([\w$]+),([\w$]+)\))/g,sh=[...s.matchAll(steer)];
  if(sh.length>1)throw Error('Unsupported Codex turn/steer boundary');
- if(sh.length===1)s=s.replace(steer,(_,__,cl,req,opts)=>':'+cl+'.sendRequest("turn/steer",codexOrchestratorTurn('+req+',('+cl+'.getConversation?.('+req+'.threadId)?.mode==="durable"?true:null),'+cl+'.getConversation?.('+req+'.threadId)?.latestReasoningEffort),'+opts+')');
+ if(sh.length===1)s=s.replace(steer,(_,__,cl,req,opts)=>':'+cl+'.sendRequest("turn/steer",codexOrchestratorTurn('+req+',('+cl+'.getConversation?.('+req+'.threadId)?.mode==="durable"?true:null),'+cl+'.getConversation?.('+req+'.threadId)?.latestReasoningEffort,'+cl+'.getConversation?.('+req+'.threadId)),'+opts+')');
  const goalSet=/(null==([\w$]+)\?await ([\w$]+)\.waitForPendingThreadSettingsUpdate\(([\w$]+)\):await \3\.updateThreadSettingsForNextTurn\(\4,\2\);[^{]{0,200}\{goal:[\w$]+\}=)(await \3\.sendRequest\("thread\/goal\/set",\{threadId:\4,origin:[^}]+,objective:[\w$]+,status:"active"\}\))/g,gh=[...s.matchAll(goalSet)];
  if(gh.length>1)throw Error('Unsupported Codex thread/goal/set boundary');
  if(gh.length===1)s=s.replace(goalSet,(_,pre,st,cl,tid,call)=>pre+'(await codexOrchestratorInject('+cl+','+tid+',"goal",'+st+'?.effort),'+call+')');
  const goalStatus=/("active"===([\w$]+)&&\(null==([\w$]+)\?await ([\w$]+)\.waitForPendingThreadSettingsUpdate\(([\w$]+)\):await \4\.updateThreadSettingsForNextTurn\(\5,\3\))(\);let\{goal:[\w$]+\}=await \4\.sendRequest\("thread\/goal\/set",\{threadId:\5,origin:[^}]+,status:\2\}\))/g,gsh=[...s.matchAll(goalStatus)];
  if(gsh.length>1)throw Error('Unsupported Codex thread/goal/set status boundary');
- if(gsh.length===1)s=s.replace(goalStatus,(_,pre,__,st,cl,tid,tail)=>pre+',await codexOrchestratorInject('+cl+','+tid+',"goal",'+st+'?.effort)'+tail);
+ if(gsh.length===1)s=s.replace(goalStatus,(_,pre,__,st,cl,tid,tail)=>pre+',await codexOrchestratorInject('+cl+','+tid+',"goal_resume",'+st+'?.effort)'+tail);
  const qStart=/await ([\w$]+)\.sendRequest\("thread\/queue\/start",\{threadId:([\w$]+),queuedSubmissionId:([\w$.]+)\}\)/g;
  if(qStart.test(s))s=s.replace(qStart,(m,cl,tid)=>'(await codexOrchestratorInject('+cl+','+tid+',"queue"),'+m+')');
  return s;

@@ -3,10 +3,33 @@
 // the composer that is on screen and the mode it shows (see codexOrchestratorSync); this function adds them to every turn.
 // Rule: a turn uses the mode the user sees in the composer. A chat without a saved mode takes the new-chat (draft)
 // selection only when it was sent from the new-chat composer; any other chat falls back to the configured default.
-function codexOrchestratorTurn(p, aeon, fallbackEffort) {
+function codexOrchHasPriorTurns(conv) {
+  try {
+    if (!conv || typeof conv !== 'object') return false;
+    var list = [];
+    if (conv.turnHistory && Array.isArray(conv.turnHistory.islands) && conv.turnHistory.entitiesByKey) {
+      for (var i = 0; i < conv.turnHistory.islands.length; i++) {
+        var ents = conv.turnHistory.islands[i] && conv.turnHistory.islands[i].entries;
+        if (!Array.isArray(ents)) continue;
+        for (var j = 0; j < ents.length; j++) {
+          var ent = conv.turnHistory.entitiesByKey[ents[j] && ents[j].value];
+          if (ent) list.push(ent);
+        }
+      }
+    } else if (Array.isArray(conv.turns)) {
+      list = conv.turns;
+    }
+    for (var k = 0; k < list.length; k++) {
+      var t = list[k];
+      if (t && (t.turnId != null || t.id != null) && t.status && t.status !== 'inProgress') return true;
+    }
+    return list.length > 1;
+  } catch (e) { return false; }
+}
+function codexOrchestratorTurn(p, aeon, fallbackEffort, conv) {
   try {
     if (!p || aeon != null || p.toolOutput != null || !p.input || !p.input.length) return p;
-    if (p.turnTrigger != null && p.turnTrigger !== 'composer' && p.turnTrigger !== 'goal' && p.turnTrigger !== 'edit_user_message' && p.turnTrigger !== 'queue') return p;
+    if (p.turnTrigger != null && p.turnTrigger !== 'composer' && p.turnTrigger !== 'goal' && p.turnTrigger !== 'goal_resume' && p.turnTrigger !== 'edit_user_message' && p.turnTrigger !== 'queue') return p;
     var S = globalThis.__dotsOrchState;
     var externalState = false;
     var claimsFile = null;
@@ -25,7 +48,7 @@ function codexOrchestratorTurn(p, aeon, fallbackEffort) {
               if (__cache.draftClaims) delete __cache.draftClaims[ck];
             }
           }
-          S = { modes: Object.assign({}, rawModes, __cache.claims), pending: __raw.pending || null, note: __raw.note || '', defaultNote: __raw.defaultNote || '', notes: __raw.notes || null, disabled: __raw.disabled || null, defaultMode: __raw.defaultMode || null, scope: __raw.scope || null, scopeMode: __raw.scopeMode || null, viewScopes: __raw.viewScopes || null, fresh: __cache.fresh, claims: __cache.claims, draftClaims: __cache.draftClaims || (__cache.draftClaims = {}), consumedAt: Math.max(__cache.consumedAt || 0, __raw.consumedAt || 0) };
+          S = { modes: Object.assign({}, rawModes, __cache.claims), pending: __raw.pending || null, note: __raw.note || '', defaultNote: __raw.defaultNote || '', notes: __raw.notes || null, disabled: __raw.disabled || null, defaultMode: __raw.defaultMode || null, scope: __raw.scope || null, scopeMode: __raw.scopeMode || null, viewScopes: __raw.viewScopes || null, draftTransition: __raw.draftTransition || null, fresh: __cache.fresh, claims: __cache.claims, draftClaims: __cache.draftClaims || (__cache.draftClaims = {}), consumedAt: Math.max(__cache.consumedAt || 0, __raw.consumedAt || 0) };
           if (S.pending && Number.isFinite(S.pending.at) && S.pending.at <= S.consumedAt) S.pending = null;
           externalState = true;
         }
@@ -42,13 +65,19 @@ function codexOrchestratorTurn(p, aeon, fallbackEffort) {
     var viewScopes = S.viewScopes && typeof S.viewScopes === 'object' ? S.viewScopes : null;
     var known = has(S.modes, scopeId);
     var openInComposer = !!(viewScopes && has(viewScopes, scopeId) && valid(viewScopes[scopeId]));
-    var draftView = p.turnTrigger !== 'goal' && p.turnTrigger !== 'edit_user_message' && p.turnTrigger !== 'queue' && p.expectedTurnId == null && !openInComposer && !!view && view.indexOf('draft:') === 0;
+    var hasPrior = conv ? codexOrchHasPriorTurns(conv) : false;
+    var isFreshGoal = p.turnTrigger === 'goal' && !!conv && !hasPrior;
+    var dt = S.draftTransition && typeof S.draftTransition === 'object' ? S.draftTransition : null;
+    var fromTransition = !!(dt && dt.scopeId === scopeId && valid(dt.mode) && Number.isFinite(dt.at) && Date.now() - dt.at < 120000);
+    var inDraftView = !!view && view.indexOf('draft:') === 0;
+    var triggerAllowsDraft = (p.turnTrigger == null || p.turnTrigger === 'composer' || isFreshGoal) && p.expectedTurnId == null;
+    var draftView = triggerAllowsDraft && !hasPrior && !openInComposer && (inDraftView || fromTransition);
     var claimed = false;
     var claimedFromDraft = false;
     if (draftView && (!known || fresh[scopeId])) {
       // Sent from the new-chat composer: the chat starts with the mode shown there (a later change in that same view wins).
       var pe = S.pending;
-      mode = valid(S.scopeMode) ? S.scopeMode : pe && valid(pe.mode) ? pe.mode : valid(S.modes['draft:new']) ? S.modes['draft:new'] : S.defaultMode;
+      mode = fromTransition && !inDraftView ? dt.mode : valid(S.scopeMode) ? S.scopeMode : pe && valid(pe.mode) ? pe.mode : valid(S.modes['draft:new']) ? S.modes['draft:new'] : S.defaultMode;
       fresh[scopeId] = true;
       claimedFromDraft = true;
       if (pe && Number.isFinite(pe.at)) { S.consumedAt = Math.max(S.consumedAt || 0, pe.at); S.pending = null; claimed = true; }
@@ -95,7 +124,7 @@ async function codexOrchestratorInject(client, threadId, trigger, fallbackEffort
     var conv = typeof client.getConversation === 'function' ? client.getConversation(threadId) : null;
     if (conv && conv.mode === 'durable') return;
     var effort = fallbackEffort != null ? fallbackEffort : conv && conv.latestReasoningEffort;
-    var built = codexOrchestratorTurn({ threadId: threadId, turnTrigger: trigger || 'goal', input: [{ type: 'text', text: '' }] }, null, effort);
+    var built = codexOrchestratorTurn({ threadId: threadId, turnTrigger: trigger || 'goal', input: [{ type: 'text', text: '' }] }, null, effort, conv);
     var val = built && built.additionalContext && built.additionalContext.codex_orchestrator && built.additionalContext.codex_orchestrator.value;
     if (!val) return;
     await client.sendRequest('thread/inject_items', {

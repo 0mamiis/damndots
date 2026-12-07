@@ -279,3 +279,112 @@ test('orchestrator-main-ipc merges multi-window viewScopes and prefers focused w
   }
 });
 
+test('draft transition preserves Swarm when renderer navigates before turn/start or /goal starts a fresh thread', () => {
+  const now = Date.now();
+  // Case 1: renderer already moved from draft:new -> fresh-chat before turn/start fired.
+  const c1 = mainFixture({
+    modes: {'draft:new': 'swarm'},
+    pending: {mode: 'swarm', at: now - 5000},
+    scope: 'fresh-chat',
+    scopeMode: 'off',
+    viewScopes: {},
+    draftTransition: {scopeId: 'fresh-chat', mode: 'swarm', at: now - 500},
+    notes: {'draft:new': '\n[SUBAGENT MODEL]'}
+  });
+  const r1 = c1.S;
+  const ctx1 = vm.createContext({globalThis: {__dotsOrchState: r1}, CODEX_ORCH_TEXT: {lead: '[ORKESTRATÖR MODU: LEAD', swarm: '[ORKESTRATÖR MODU: SWARM'}, CODEX_ORCH_OFF: '[ORCHESTRATOR OFF', CODEX_ORCH_OFF_ULTRA: '[ORCHESTRATOR OFF + ULTRA', Date, Object, Array, Number, String, Math});
+  vm.runInContext(mainSource, ctx1);
+  const out1 = ctx1.codexOrchestratorTurn(turn('fresh-chat', 'composer'), null, 'medium', {turns: []}).additionalContext.codex_orchestrator.value;
+  assert.match(out1, /^\[ORKESTRATÖR MODU: SWARM/);
+  assert.match(out1, /\[SUBAGENT MODEL\]/);
+  assert.equal(r1.claims['fresh-chat'], 'swarm');
+
+  // Case 2: brand-new /goal chat started from draft:new (fresh conv with 0 prior completed turns).
+  const r2 = {
+    modes: {'draft:new': 'swarm'},
+    pending: {mode: 'swarm', at: now - 5000},
+    defaultMode: 'off',
+    claims: {},
+    consumedAt: 0,
+    scope: 'fresh-goal-chat',
+    scopeMode: 'off',
+    viewScopes: {},
+    draftTransition: {scopeId: 'fresh-goal-chat', mode: 'swarm', at: now - 500}
+  };
+  const ctx2 = vm.createContext({globalThis: {__dotsOrchState: r2}, CODEX_ORCH_TEXT: {lead: '[ORKESTRATÖR MODU: LEAD', swarm: '[ORKESTRATÖR MODU: SWARM'}, CODEX_ORCH_OFF: '[ORCHESTRATOR OFF', CODEX_ORCH_OFF_ULTRA: '[ORCHESTRATOR OFF + ULTRA', Date, Object, Array, Number, String, Math});
+  vm.runInContext(mainSource, ctx2);
+  const out2 = ctx2.codexOrchestratorTurn(turn('fresh-goal-chat', 'goal'), null, 'high', {turns: [{turnId: null, status: 'inProgress'}]}).additionalContext.codex_orchestrator.value;
+  assert.match(out2, /^\[ORKESTRATÖR MODU: SWARM/);
+  assert.equal(r2.claims['fresh-goal-chat'], 'swarm');
+
+  // Case 3: existing chat with prior completed turns opened from draft:new must NOT steal Swarm.
+  const r3 = {
+    modes: {'draft:new': 'swarm'},
+    pending: {mode: 'swarm', at: now - 5000},
+    defaultMode: 'off',
+    claims: {},
+    consumedAt: 0,
+    scope: 'old-existing-chat',
+    scopeMode: 'off',
+    viewScopes: {},
+    draftTransition: {scopeId: 'old-existing-chat', mode: 'swarm', at: now - 500}
+  };
+  const ctx3 = vm.createContext({globalThis: {__dotsOrchState: r3}, CODEX_ORCH_TEXT: {lead: '[ORKESTRATÖR MODU: LEAD', swarm: '[ORKESTRATÖR MODU: SWARM'}, CODEX_ORCH_OFF: '[ORCHESTRATOR OFF', CODEX_ORCH_OFF_ULTRA: '[ORCHESTRATOR OFF + ULTRA', Date, Object, Array, Number, String, Math});
+  vm.runInContext(mainSource, ctx3);
+  const out3 = ctx3.codexOrchestratorTurn(turn('old-existing-chat', 'composer'), null, 'high', {turns: [{turnId: 't1', status: 'completed'}]}).additionalContext.codex_orchestrator.value;
+  assert.match(out3, /^\[ORCHESTRATOR OFF/);
+
+  // Case 4: goal_resume on an existing chat never claims draft:new.
+  const r4 = {
+    modes: {'draft:new': 'swarm'},
+    pending: {mode: 'swarm', at: now - 5000},
+    defaultMode: 'off',
+    claims: {},
+    consumedAt: 0,
+    scope: 'draft:new',
+    scopeMode: 'swarm',
+    viewScopes: {'draft:new': 'swarm'}
+  };
+  const ctx4 = vm.createContext({globalThis: {__dotsOrchState: r4}, CODEX_ORCH_TEXT: {lead: '[ORKESTRATÖR MODU: LEAD', swarm: '[ORKESTRATÖR MODU: SWARM'}, CODEX_ORCH_OFF: '[ORCHESTRATOR OFF', CODEX_ORCH_OFF_ULTRA: '[ORCHESTRATOR OFF + ULTRA', Date, Object, Array, Number, String, Math});
+  vm.runInContext(mainSource, ctx4);
+  const out4 = ctx4.codexOrchestratorTurn(turn('bg-goal', 'goal_resume'), null, 'high', {turns: []}).additionalContext.codex_orchestrator.value;
+  assert.match(out4, /^\[ORCHESTRATOR OFF/);
+});
+
+test('orchestrator-main-ipc records draftTransition on draft->new-thread navigation and skips unsaved viewScopes', () => {
+  const ipcSource = fs.readFileSync(new URL('../desktop-features/orchestrator-main-ipc.js', import.meta.url), 'utf8');
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'damndots-orch-ipc-dt-'));
+  try {
+    const handlers = new Map();
+    const fakeRequire = id => {
+      if (id === 'electron') return {
+        ipcMain: {handle: (ch, fn) => handlers.set(ch, fn)},
+        BrowserWindow: {fromWebContents: () => ({isFocused: () => true})}
+      };
+      if (id === 'node:fs') return fs;
+      if (id === 'node:os') return {homedir: () => tmpHome};
+      if (id === 'node:path') return path;
+      throw new Error('unexpected require ' + id);
+    };
+    const g = {};
+    const ctx = vm.createContext({globalThis: g, require: fakeRequire, process: {pid: 4322}, Date, Object, Array, Number, String, JSON});
+    vm.runInContext(ipcSource, ctx);
+    const sync = handlers.get('damndots:orchestrator-sync');
+    const ev = {senderFrame: {url: 'app://-/index.html'}, sender: {id: 1, once() {}}};
+
+    sync(ev, {modes: {'draft:new': 'swarm'}, scope: 'draft:new', scopeMode: 'swarm', scopes: {'draft:new': 'swarm'}, focused: true});
+    sync(ev, {modes: {'draft:new': 'swarm'}, scope: 'new-thread-1', scopeMode: 'off', scopes: {}, focused: true});
+
+    assert.equal(g.__dotsOrchState.draftTransition?.scopeId, 'new-thread-1');
+    assert.equal(g.__dotsOrchState.draftTransition?.mode, 'swarm');
+    assert.equal(Object.prototype.hasOwnProperty.call(g.__dotsOrchState.viewScopes, 'new-thread-1'), false);
+
+    // Once the thread mode is explicitly saved, draftTransition clears.
+    sync(ev, {modes: {'draft:new': 'swarm', 'new-thread-1': 'swarm'}, scope: 'new-thread-1', scopeMode: 'swarm', scopes: {'new-thread-1': 'swarm'}, focused: true});
+    assert.equal(g.__dotsOrchState.draftTransition, null);
+    assert.equal(g.__dotsOrchState.viewScopes['new-thread-1'], 'swarm');
+  } finally {
+    fs.rmSync(tmpHome, {recursive: true, force: true});
+  }
+});
+
