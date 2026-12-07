@@ -2,7 +2,7 @@
 try {
   const __dotsOrchElectron = require("electron");
   if (__dotsOrchElectron.ipcMain) {
-    const S = globalThis.__dotsOrchState || (globalThis.__dotsOrchState = { modes: {}, pending: null, note: '', defaultNote: '', defaultMode: null, claims: {}, draftClaims: {}, windows: {}, viewScopes: {}, consumedAt: 0 });
+    const S = globalThis.__dotsOrchState || (globalThis.__dotsOrchState = { modes: {}, pending: null, note: '', defaultNote: '', defaultMode: null, claims: {}, draftClaims: {}, windows: {}, viewScopes: {}, draftTransition: null, consumedAt: 0 });
     if (!S.draftClaims) S.draftClaims = {};
     if (!S.windows) S.windows = {};
     if (!S.viewScopes) S.viewScopes = {};
@@ -50,7 +50,15 @@ try {
         if (st.scopes && typeof st.scopes === "object") {
           for (const k of Object.keys(st.scopes).slice(0, 40)) if (typeof st.scopes[k] === "string") winScopes[k.slice(0, 200)] = st.scopes[k].slice(0, 40);
         }
-        if (winScope && winScopeMode && !Object.prototype.hasOwnProperty.call(winScopes, winScope)) winScopes[winScope] = winScopeMode;
+        if (winScope && winScopeMode && !Object.prototype.hasOwnProperty.call(winScopes, winScope) && (Object.prototype.hasOwnProperty.call(S.modes, winScope) || winScope.indexOf("draft:") === 0)) winScopes[winScope] = winScopeMode;
+        const prevWin = S.windows[senderId];
+        if (prevWin && typeof prevWin.scope === "string" && prevWin.scope.indexOf("draft:") === 0 && winScope && winScope.indexOf("draft:") !== 0 && !Object.prototype.hasOwnProperty.call(S.modes, winScope)) {
+          const prevDraftMode = typeof prevWin.scopeMode === "string" ? prevWin.scopeMode : (typeof S.modes["draft:new"] === "string" ? S.modes["draft:new"] : null);
+          if (prevDraftMode) S.draftTransition = { scopeId: winScope, mode: prevDraftMode, at: now };
+        }
+        if (S.draftTransition && (Object.prototype.hasOwnProperty.call(S.modes, S.draftTransition.scopeId) || now - S.draftTransition.at > 120000)) {
+          S.draftTransition = null;
+        }
         S.windows[senderId] = { scope: winScope, scopeMode: winScopeMode, scopes: winScopes, focused: winFocused, at: now };
         const winKeys = Object.keys(S.windows);
         for (const wk of winKeys) if (winKeys.length > 1 && now - S.windows[wk].at > 30000) delete S.windows[wk];
@@ -70,7 +78,7 @@ try {
         try {
           __dotsOrchFs.mkdirSync(__dotsOrchDir, { recursive: true });
           const tmp = __dotsOrchStateFile + ".tmp-" + process.pid;
-          __dotsOrchFs.writeFileSync(tmp, JSON.stringify({ modes: S.modes, pending: S.pending, note: S.note, defaultNote: S.defaultNote, notes: S.notes, disabled: S.disabled, defaultMode: S.defaultMode, scope: S.scope, scopeMode: S.scopeMode, viewScopes: S.viewScopes, consumedAt: S.consumedAt }), { mode: 0o600 });
+          __dotsOrchFs.writeFileSync(tmp, JSON.stringify({ modes: S.modes, pending: S.pending, note: S.note, defaultNote: S.defaultNote, notes: S.notes, disabled: S.disabled, defaultMode: S.defaultMode, scope: S.scope, scopeMode: S.scopeMode, viewScopes: S.viewScopes, draftTransition: S.draftTransition || null, consumedAt: S.consumedAt }), { mode: 0o600 });
           __dotsOrchFs.renameSync(tmp, __dotsOrchStateFile);
         } catch {}
       }

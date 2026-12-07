@@ -406,11 +406,15 @@ function codexOrchestratorSync() {
         list.forEach(function (it) {
           if (!it || !it.scope) return;
           if (it.tk && it.tk.current && !it.tk.current.isConnected) return;
-          activeScopes[it.scope] = codexOrchestratorMode(it.scope) || 'off';
+          if (Object.prototype.hasOwnProperty.call(modesMap, it.scope) || String(it.scope).indexOf('draft:') === 0) {
+            activeScopes[it.scope] = codexOrchestratorMode(it.scope) || 'off';
+          }
         });
       }
     } catch (e) {}
-    if (curScope && !Object.prototype.hasOwnProperty.call(activeScopes, curScope)) activeScopes[curScope] = codexOrchestratorMode(curScope) || 'off';
+    if (curScope && !Object.prototype.hasOwnProperty.call(activeScopes, curScope) && (Object.prototype.hasOwnProperty.call(modesMap, curScope) || String(curScope).indexOf('draft:') === 0)) {
+      activeScopes[curScope] = codexOrchestratorMode(curScope) || 'off';
+    }
     var notesMap = (function () {
       var out = {}, seen = {}, ks = [];
       function addKey(k) { if (k && !seen[k]) { seen[k] = true; ks.push(k); } }
