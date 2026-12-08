@@ -18,6 +18,21 @@ export async function readNativeIdentity(home:string):Promise<NativeIdentity|und
 export function nativeIdentityRoute(path:string){
  return path==='/backend-api/me'||path==='/backend-api/wham/accounts/check'||path.startsWith('/backend-api/accounts/check/')||path==='/backend-api/wham/statsig/bootstrap';
 }
+export function messagingIdentityRoute(path:string){
+ return /^\/backend-api\/messaging\/rooms(\/[^/]+(\/messages)?)?$/.test(path);
+}
+const MESSAGING_IDENTITY_KEYS=new Set(['account_user_id','user_id','account_id']);
+export function projectMessagingIdentity(value:unknown,identity:NativeIdentity,key=''):unknown{
+ if(typeof value==='string'){
+  if(!MESSAGING_IDENTITY_KEYS.has(key))return value;
+  if(value==='acct_local_orbit')return identity.accountId;
+  if(value==='user_local_orbit')return key==='account_user_id'?identity.accountUserId:identity.userId;
+  return value;
+ }
+ if(Array.isArray(value))return value.map(item=>projectMessagingIdentity(item,identity,key));
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,projectMessagingIdentity(v,identity,k)]));
+ return value;
+}
 export function projectNativeIdentity(value:unknown,identity:NativeIdentity,key=''):unknown{
  if(typeof value==='string'){
   if(value==='acct_local_orbit')return identity.accountId;
