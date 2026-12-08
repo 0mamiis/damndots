@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import {gatewayCertificates} from './certificates.js';
 import {allowsPlainHttp} from '@dots/contracts/network';
-import {readNativeIdentity,nativeIdentityRoute,projectNativeIdentity} from './native-identity.js';
+import {readNativeIdentity,nativeIdentityRoute,messagingIdentityRoute,projectNativeIdentity,projectMessagingIdentity} from './native-identity.js';
 import {inspectRequest,requestTarget,guardMode,fingerprint} from './request-guard.js';
 import {isDotsRoute,isLocalFirstRoute,isStatsigRoute,isAccountCheckRoute,isWhamAccountCheckRoute,isComposerPredictionConfigRoute,mergeStatsig,enableDotsAccount,enableDotsWhamAccounts} from './native-upstream.js';
 interface Tokens {access_token:string;id_token:string;refresh_token:string;}
@@ -89,7 +89,10 @@ export class NativeGateway {
       if(url.pathname.includes('/files/download/')&&response.ok){try{const body=localDownload(await response.clone().json());res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(body));return;}catch{}}
       if(!real){
         if(url.pathname==='/celsius/ws/user'||url.pathname==='/backend-api/celsius/ws/user'){const body=await response.json();if(response.ok&&typeof body.websocket_url==='string'){const socketUrl=new URL(body.websocket_url);body.websocket_url=`wss://localhost:${port}${socketUrl.pathname}${socketUrl.search}`;}res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(body));return;}
-        if(this.options.identityHome&&response.ok&&nativeIdentityRoute(url.pathname)){const identity=await readNativeIdentity(this.options.identityHome);if(identity){res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(projectNativeIdentity(await response.json(),identity)));return;}}
+        if(this.options.identityHome&&response.ok&&response.status!==204){
+          const isIdentity=nativeIdentityRoute(url.pathname),isMessaging=!isIdentity&&messagingIdentityRoute(url.pathname);
+          if((isIdentity||isMessaging)&&(response.headers.get('content-type')||'').includes('json')){const identity=await readNativeIdentity(this.options.identityHome);if(identity){const body=await response.json();res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(isIdentity?projectNativeIdentity(body,identity):projectMessagingIdentity(body,identity)));return;}}
+        }
       }
       if(this.options.trace&&/settings\/(user|voices)/.test(url.pathname)){try{this.log('RESP '+url.pathname+' '+(await response.clone().text()).slice(0,900));}catch{}}res.writeHead(response.status,responseHeaders);if(response.body){const closed=new Promise<void>(r=>res.once('close',r));for await(const chunk of response.body as any){if(res.destroyed)break;if(!res.write(Buffer.from(chunk)))await Promise.race([new Promise<void>(r=>res.once('drain',r)),closed]);}}res.end();
     }catch(error){if(!res.headersSent)res.writeHead(502,{'content-type':'application/json'});res.end(JSON.stringify({error:'Server gateway unavailable',detail:(error as Error).message}));}});

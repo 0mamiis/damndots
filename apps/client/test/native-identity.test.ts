@@ -12,6 +12,8 @@ test('original desktop identity is consistent while enrollment and refresh leave
   if(req.url==='/auth/oauth/token')return res.end(JSON.stringify({access_token:jwt({exp:Math.floor(Date.now()/1000)+3600}),refresh_token:'new-local-refresh',id_token:'new-id'}));
   if(req.url==='/backend-api/wham/accounts/check')return res.end(JSON.stringify({accounts:[{id:'acct_local_orbit',account_user_id:'user_local_orbit',plan_type:'pro'}],default_account_id:'acct_local_orbit'}));
   if(req.url==='/backend-api/wham/statsig/bootstrap')return res.end(JSON.stringify({statsigPayload:JSON.stringify({user:{userID:'user_local_orbit',customIDs:{account_id:'acct_local_orbit'},custom:{plan_type:'pro'}},feature_gates:{gate:{value:true}}})}));
+  if(req.url==='/backend-api/messaging/rooms/room-1')return res.end(JSON.stringify({id:'room-1',members:[{id:'member_user_1',account_user_id:'user_local_orbit',name:'You'},{id:'member_aeon_1',account_user_id:'aeonuser_1',name:'Null'}],member_profile_snapshots:[{account_user_id:'user_local_orbit',name:'You'}],latest_messages:[{id:'m1',room_id:'room-1',account_user_id:'user_local_orbit',content:{text:'user_local_orbit',attachments:[]}}]}));
+  if(req.url==='/backend-api/messaging/rooms/room-1/messages')return res.end(JSON.stringify(req.method==='POST'?{id:'m2',room_id:'room-1',account_user_id:'user_local_orbit',content:{text:'acct_local_orbit',attachments:[]}}:{items:[{id:'m1',room_id:'room-1',account_user_id:'user_local_orbit',content:{text:'user_local_orbit',attachments:[]}}]}));
   return res.end(JSON.stringify({text:'User message retains acct_local_orbit and user_local_orbit.'}));
  });
  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
@@ -24,8 +26,12 @@ test('original desktop identity is consistent while enrollment and refresh leave
   (gateway.options as any).port=18000+Math.floor(Math.random()*10000);
   await gateway.start();const ca=await readFile(join(data,'certs/ca.pem'));
   const get=(path:string)=>new Promise<any>((resolve,reject)=>{https.get('https://localhost:'+gateway.options.port+path,{ca},r=>{let text='';r.on('data',b=>text+=b);r.on('end',()=>resolve(JSON.parse(text)));}).on('error',reject);});
+  const post=(path:string)=>new Promise<any>((resolve,reject)=>{const req=https.request('https://localhost:'+gateway.options.port+path,{method:'POST',ca,headers:{'content-type':'application/json'}},r=>{let text='';r.on('data',b=>text+=b);r.on('end',()=>resolve(JSON.parse(text)));});req.on('error',reject);req.end(JSON.stringify({content:{text:'hi'}}));});
   const accounts=await get('/backend-api/wham/accounts/check');assert.equal(accounts.accounts[0].id,'actual-account');assert.equal(accounts.accounts[0].account_user_id,'actual-membership');assert.equal(accounts.accounts[0].plan_type,'plus');assert.equal(accounts.default_account_id,'actual-account');
   const bootstrap=JSON.parse((await get('/backend-api/wham/statsig/bootstrap')).statsigPayload);assert.equal(bootstrap.user.userID,'actual-user');assert.equal(bootstrap.user.custom.plan_type,'plus');assert.equal(bootstrap.feature_gates.gate.value,true);
+  const room=await get('/backend-api/messaging/rooms/room-1');assert.equal(room.members[0].account_user_id,'actual-membership');assert.equal(room.members[1].account_user_id,'aeonuser_1');assert.equal(room.member_profile_snapshots[0].account_user_id,'actual-membership');assert.equal(room.latest_messages[0].account_user_id,'actual-membership');assert.equal(room.latest_messages[0].content.text,'user_local_orbit');
+  const list=await get('/backend-api/messaging/rooms/room-1/messages');assert.equal(list.items[0].account_user_id,'actual-membership');assert.equal(list.items[0].content.text,'user_local_orbit');
+  const sent=await post('/backend-api/messaging/rooms/room-1/messages');assert.equal(sent.account_user_id,'actual-membership');assert.equal(sent.content.text,'acct_local_orbit');
   assert.equal((await get('/backend-api/tbo/one/messages')).text,'User message retains acct_local_orbit and user_local_orbit.');
  }finally{await gateway.close();await new Promise<void>(r=>server.close(()=>r()));await rm(dir,{recursive:true,force:true});}
 });
