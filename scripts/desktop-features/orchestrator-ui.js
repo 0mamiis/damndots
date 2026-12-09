@@ -356,6 +356,7 @@ function codexOrchestratorSet(index, scopeId) {
   var modes = codexOrchestratorReadModes();
   modes[String(scopeId)] = mode;
   localStorage.setItem(CODEX_ORCH_THREAD_MODES, JSON.stringify(modes));
+  try { window.__codexFocusedScope = String(scopeId); } catch (e) {}
   if (String(scopeId).indexOf('draft:') === 0) codexOrchestratorWritePending(mode, String(scopeId));
   else codexOrchestratorClearPending();
   window.dispatchEvent(new Event('codex-orchestrator-change'));
@@ -405,7 +406,9 @@ function codexOrchestratorSync() {
       if (list && typeof list.forEach === 'function') {
         list.forEach(function (it) {
           if (!it || !it.scope) return;
-          if (it.tk && it.tk.current && !it.tk.current.isConnected) return;
+          var el = it.tk && it.tk.current;
+          if (!el || !el.isConnected) return;
+          if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true })) return;
           if (Object.prototype.hasOwnProperty.call(modesMap, it.scope) || String(it.scope).indexOf('draft:') === 0) {
             activeScopes[it.scope] = codexOrchestratorMode(it.scope) || 'off';
           }

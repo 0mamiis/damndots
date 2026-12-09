@@ -6,10 +6,13 @@
 function codexOrchHasPriorTurns(conv) {
   try {
     if (!conv || typeof conv !== 'object') return false;
+    if (conv.resumeState === 'needs_resume' || conv.resumeState === 'resuming') return true;
     var list = [];
     if (conv.turnHistory && Array.isArray(conv.turnHistory.islands) && conv.turnHistory.entitiesByKey) {
       for (var i = 0; i < conv.turnHistory.islands.length; i++) {
-        var ents = conv.turnHistory.islands[i] && conv.turnHistory.islands[i].entries;
+        var isl = conv.turnHistory.islands[i];
+        if (i === 0 && isl && isl.olderBoundary && isl.olderBoundary.status && isl.olderBoundary.status !== 'exhausted') return true;
+        var ents = isl && isl.entries;
         if (!Array.isArray(ents)) continue;
         for (var j = 0; j < ents.length; j++) {
           var ent = conv.turnHistory.entitiesByKey[ents[j] && ents[j].value];
@@ -48,7 +51,7 @@ function codexOrchestratorTurn(p, aeon, fallbackEffort, conv) {
               if (__cache.draftClaims) delete __cache.draftClaims[ck];
             }
           }
-          S = { modes: Object.assign({}, rawModes, __cache.claims), pending: __raw.pending || null, note: __raw.note || '', defaultNote: __raw.defaultNote || '', notes: __raw.notes || null, disabled: __raw.disabled || null, defaultMode: __raw.defaultMode || null, scope: __raw.scope || null, scopeMode: __raw.scopeMode || null, viewScopes: __raw.viewScopes || null, draftTransition: __raw.draftTransition || null, fresh: __cache.fresh, claims: __cache.claims, draftClaims: __cache.draftClaims || (__cache.draftClaims = {}), consumedAt: Math.max(__cache.consumedAt || 0, __raw.consumedAt || 0) };
+          S = { modes: Object.assign({}, rawModes, __cache.claims), pending: __raw.pending || null, note: __raw.note || '', defaultNote: __raw.defaultNote || '', notes: __raw.notes || null, disabled: __raw.disabled || null, defaultMode: __raw.defaultMode || null, scope: __raw.scope || null, scopeMode: __raw.scopeMode || null, viewScopes: __raw.viewScopes || null, draftTransition: __raw.draftTransition || null, draftTransitions: __raw.draftTransitions || null, fresh: __cache.fresh, claims: __cache.claims, draftClaims: __cache.draftClaims || (__cache.draftClaims = {}), consumedAt: Math.max(__cache.consumedAt || 0, __raw.consumedAt || 0) };
           if (S.pending && Number.isFinite(S.pending.at) && S.pending.at <= S.consumedAt) S.pending = null;
           externalState = true;
         }
@@ -67,17 +70,23 @@ function codexOrchestratorTurn(p, aeon, fallbackEffort, conv) {
     var openInComposer = !!(viewScopes && has(viewScopes, scopeId) && valid(viewScopes[scopeId]));
     var hasPrior = conv ? codexOrchHasPriorTurns(conv) : false;
     var isFreshGoal = p.turnTrigger === 'goal' && !!conv && !hasPrior;
-    var dt = S.draftTransition && typeof S.draftTransition === 'object' ? S.draftTransition : null;
-    var fromTransition = !!(dt && dt.scopeId === scopeId && valid(dt.mode) && Number.isFinite(dt.at) && Date.now() - dt.at < 120000);
+    var dt = S.draftTransitions && typeof S.draftTransitions === 'object' && S.draftTransitions[scopeId] && typeof S.draftTransitions[scopeId] === 'object'
+      ? S.draftTransitions[scopeId]
+      : (S.draftTransition && typeof S.draftTransition === 'object' && S.draftTransition.scopeId === scopeId ? S.draftTransition : null);
+    var fromTransition = !!(dt && valid(dt.mode) && Number.isFinite(dt.at) && Date.now() - dt.at < 180000);
     var inDraftView = !!view && view.indexOf('draft:') === 0;
+    var pe = S.pending;
+    var freshPending = !!(pe && valid(pe.mode) && Number.isFinite(pe.at) && pe.at > (S.consumedAt || 0) && Date.now() - pe.at < 600000);
+    var isFreshLocalConv = !!(conv && !hasPrior && conv.parentThreadId == null && conv.attachedToThreadId == null);
+    var hasDraftMode = valid(S.modes['draft:new']);
+    var fromFreshConv = isFreshLocalConv && (freshPending || hasDraftMode);
     var triggerAllowsDraft = (p.turnTrigger == null || p.turnTrigger === 'composer' || isFreshGoal) && p.expectedTurnId == null;
-    var draftView = triggerAllowsDraft && !hasPrior && !openInComposer && (inDraftView || fromTransition);
+    var draftView = triggerAllowsDraft && !hasPrior && !openInComposer && (inDraftView || fromTransition || fromFreshConv);
     var claimed = false;
     var claimedFromDraft = false;
     if (draftView && (!known || fresh[scopeId])) {
       // Sent from the new-chat composer: the chat starts with the mode shown there (a later change in that same view wins).
-      var pe = S.pending;
-      mode = fromTransition && !inDraftView ? dt.mode : valid(S.scopeMode) ? S.scopeMode : pe && valid(pe.mode) ? pe.mode : valid(S.modes['draft:new']) ? S.modes['draft:new'] : S.defaultMode;
+      mode = inDraftView && valid(S.scopeMode) ? S.scopeMode : fromTransition ? dt.mode : freshPending ? pe.mode : hasDraftMode ? S.modes['draft:new'] : S.defaultMode;
       fresh[scopeId] = true;
       claimedFromDraft = true;
       if (pe && Number.isFinite(pe.at)) { S.consumedAt = Math.max(S.consumedAt || 0, pe.at); S.pending = null; claimed = true; }
@@ -91,10 +100,13 @@ function codexOrchestratorTurn(p, aeon, fallbackEffort, conv) {
     if (!known || (draftView && fresh[scopeId])) { S.modes[scopeId] = mode; claims[scopeId] = mode; if (claimedFromDraft) draftClaims[scopeId] = true; claimed = true; } // the picker adopts exactly what was used
     if (externalState && claimed && claimsFile) {
       try {
-        var __fs2 = require('node:fs'), __tmp = claimsFile + '.tmp-' + process.pid;
+        var __fs2 = require('node:fs'), __tmp = claimsFile + '.tmp-' + process.pid, __payload = JSON.stringify({ claims: claims, draftClaims: draftClaims, consumedAt: S.consumedAt || 0 });
         if (globalThis.__dotsOrchUtilityState) globalThis.__dotsOrchUtilityState.consumedAt = S.consumedAt || 0;
-        __fs2.writeFileSync(__tmp, JSON.stringify({ claims: claims, draftClaims: draftClaims, consumedAt: S.consumedAt || 0 }), { mode: 0o600 });
-        __fs2.renameSync(__tmp, claimsFile);
+        __fs2.writeFileSync(__tmp, __payload, { mode: 0o600 });
+        try { __fs2.renameSync(__tmp, claimsFile); } catch (re) {
+          __fs2.writeFileSync(claimsFile, __payload, { mode: 0o600 });
+          try { __fs2.unlinkSync(__tmp); } catch (ue) {}
+        }
       } catch (e) {}
     }
     if (mode === 'off' || (Array.isArray(S.disabled) && S.disabled.indexOf(mode) >= 0)) mode = null; // switched off in the Damndots dashboard

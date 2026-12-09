@@ -115,9 +115,13 @@ const server=http.createServer(async(req,res)=>{
 server.headersTimeout=5000;server.requestTimeout=10000;
 server.on('error',e=>{log(e.message);process.exit(1)});
 let ssh,closing=false,retry;
+const extraForwards=(Array.isArray(config.extraReverseForwards)?config.extraReverseForwards:[]).filter(spec=>typeof spec==='string'&&/^127\.0\.0\.1:\d{1,5}:127\.0\.0\.1:\d{1,5}$/.test(spec));
 function connectTunnel(){
  if(closing)return;
- ssh=spawn(config.sshExecutable||'ssh',['-N','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3','-R','127.0.0.1:'+remotePort+':127.0.0.1:'+localPort,config.sshHost],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+ const args=['-N','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3','-R','127.0.0.1:'+remotePort+':127.0.0.1:'+localPort];
+ for(const spec of extraForwards)args.push('-R',spec);
+ args.push(config.sshHost);
+ ssh=spawn(config.sshExecutable||'ssh',args,{windowsHide:true,stdio:['ignore','ignore','pipe']});
  ssh.stderr.on('data',d=>log(String(d).trim().slice(0,300)));
  ssh.on('error',e=>log(e.message));ssh.on('close',()=>{if(!closing)retry=setTimeout(connectTunnel,10000);});
 }
