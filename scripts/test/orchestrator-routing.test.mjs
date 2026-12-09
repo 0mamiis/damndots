@@ -383,8 +383,68 @@ test('orchestrator-main-ipc records draftTransition on draft->new-thread navigat
     sync(ev, {modes: {'draft:new': 'swarm', 'new-thread-1': 'swarm'}, scope: 'new-thread-1', scopeMode: 'swarm', scopes: {'new-thread-1': 'swarm'}, focused: true});
     assert.equal(g.__dotsOrchState.draftTransition, null);
     assert.equal(g.__dotsOrchState.viewScopes['new-thread-1'], 'swarm');
+
+    // An intermediate non-draft sync frame between draft:new and the new thread still preserves draftTransition.
+    sync(ev, {modes: {'draft:new': 'lead', 'other-chat': 'off'}, scope: 'draft:new', scopeMode: 'lead', scopes: {'draft:new': 'lead'}, focused: true});
+    sync(ev, {modes: {'draft:new': 'lead', 'other-chat': 'off'}, scope: 'other-chat', scopeMode: 'off', scopes: {'other-chat': 'off'}, focused: true});
+    sync(ev, {modes: {'draft:new': 'lead', 'other-chat': 'off'}, scope: 'new-thread-2', scopeMode: 'off', scopes: {}, focused: true});
+    assert.equal(g.__dotsOrchState.draftTransition?.scopeId, 'new-thread-2');
+    assert.equal(g.__dotsOrchState.draftTransition?.mode, 'lead');
+    assert.equal(g.__dotsOrchState.draftTransitions['new-thread-2']?.mode, 'lead');
   } finally {
     fs.rmSync(tmpHome, {recursive: true, force: true});
   }
+});
+
+test('brand-new local chat preserves draft Lead even when user navigated away or draftTransition was missed, while unhydrated/subagent threads stay isolated', () => {
+  const now = Date.now();
+  // Case 1: User picked Lead in draft:new, submitted, and switched away during slow startup (no draftTransition, view is another chat).
+  const s1 = {
+    modes: {'draft:new': 'lead', 'other-chat': 'off'},
+    pending: {mode: 'lead', at: now - 20000},
+    defaultMode: 'off',
+    claims: {},
+    consumedAt: now - 3600000,
+    scope: 'other-chat',
+    scopeMode: 'off',
+    viewScopes: {'other-chat': 'off'},
+    draftTransition: null,
+    notes: {'draft:new': '\n[ALT AJAN MODELİ — LEAD]'},
+    defaultNote: ''
+  };
+  const ctx1 = vm.createContext({globalThis: {__dotsOrchState: s1}, CODEX_ORCH_TEXT: {lead: '[ORKESTRATÖR MODU: LEAD', swarm: '[ORKESTRATÖR MODU: SWARM'}, CODEX_ORCH_OFF: '[ORCHESTRATOR OFF', CODEX_ORCH_OFF_ULTRA: '[ORCHESTRATOR OFF + ULTRA', Date, Object, Array, Number, String, Math});
+  vm.runInContext(mainSource, ctx1);
+  const freshConv = {resumeState: 'resumed', parentThreadId: null, attachedToThreadId: null, turnHistory: {islands: [{entries: [{value: 'k1'}], olderBoundary: {status: 'exhausted'}}], entitiesByKey: {k1: {turnId: null, status: 'inProgress'}}}};
+  const out1 = ctx1.codexOrchestratorTurn(turn('brand-new-lead', 'composer'), null, 'high', freshConv).additionalContext.codex_orchestrator.value;
+  assert.match(out1, /^\[ORKESTRATÖR MODU: LEAD/);
+  assert.match(out1, /\[ALT AJAN MODELİ — LEAD\]/);
+  assert.equal(s1.claims['brand-new-lead'], 'lead');
+  assert.equal(s1.draftClaims['brand-new-lead'], true);
+  assert.equal(s1.consumedAt, now - 20000);
+
+  // Case 2: Second brand-new chat after pending was already consumed still honors modes['draft:new'].
+  const out2 = ctx1.codexOrchestratorTurn(turn('brand-new-lead-2', 'composer'), null, 'high', freshConv).additionalContext.codex_orchestrator.value;
+  assert.match(out2, /^\[ORKESTRATÖR MODU: LEAD/);
+  assert.equal(s1.claims['brand-new-lead-2'], 'lead');
+
+  // Case 3: Unhydrated existing chat (needs_resume or non-exhausted olderBoundary) must NOT steal draft:new.
+  const unhydrated = {resumeState: 'needs_resume', turns: []};
+  const out3 = ctx1.codexOrchestratorTurn(turn('old-unhydrated', 'composer'), null, 'high', unhydrated).additionalContext.codex_orchestrator.value;
+  assert.match(out3, /^\[ORCHESTRATOR OFF/);
+
+  const paginated = {resumeState: 'resumed', turnHistory: {islands: [{entries: [], olderBoundary: {status: 'has_more'}}], entitiesByKey: {}}};
+  const out4 = ctx1.codexOrchestratorTurn(turn('old-paginated', 'composer'), null, 'high', paginated).additionalContext.codex_orchestrator.value;
+  assert.match(out4, /^\[ORCHESTRATOR OFF/);
+
+  // Case 4: Subagent or side-attached thread must NOT steal draft:new.
+  const subConv = {resumeState: 'resumed', parentThreadId: 'brand-new-lead', turns: []};
+  const out5 = ctx1.codexOrchestratorTurn(turn('subagent-thread', 'composer'), null, 'high', subConv).additionalContext.codex_orchestrator.value;
+  assert.match(out5, /^\[ORCHESTRATOR OFF/);
+});
+
+test('codexOrchestratorSet updates __codexFocusedScope for the selected composer', () => {
+  const {context, index} = fixture('off');
+  context.codexOrchestratorSet(index('lead'), 'draft:new');
+  assert.equal(context.window.__codexFocusedScope, 'draft:new');
 });
 
