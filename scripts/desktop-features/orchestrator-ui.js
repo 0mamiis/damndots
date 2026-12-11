@@ -580,17 +580,19 @@ function codexOrchestratorEnsureNative(R){
   var i=codexOrchestratorGet(scopeId),M=CODEX_ORCH_MODES,m=M[i],Slider=window.__codexNativeOrchPowerSlider;
   // The last mode in the picker gets the native Ultra (max) effect, like Ultra in the reasoning slider. The list can change through the Damndots order and toggles.
   var optKey=M.map(function(r){return r[0]}).join(",");
-  var options=R.useMemo(function(){var last=M.length-1;return M.map(function(row,k){return {id:row[0],isLocked:false,isMax:k>0&&k===last,label:row[1],requiresExplicitSelection:false}})},[optKey]);
+  var options=R.useMemo(function(){var last=M.length-1;return M.map(function(row,k){var max=k>0&&k===last;return {id:row[0],isLocked:false,isMax:max,variant:max?'highlighted':'default',label:row[1],requiresExplicitSelection:false}})},[optKey]);
+  var sections=R.useMemo(function(){return [options]},[options]);
   R.useLayoutEffect(function(){var host=ref.current;if(!host)return;
    for(var n=host.parentElement;n;n=n.parentElement){if(typeof n.className==='string'&&/(^|\s)_?ModelList[-_]/.test(n.className)){host.style.display='none';return}}
   },[]);
   function pick(o){var k=M.findIndex(function(x){return x[0]===o.id});if(k>=0)codexOrchestratorSet(k,scopeId)}
   function keyboard(e){var idx=codexOrchestratorGet(scopeId),to=e.key==="ArrowRight"?idx+1:e.key==="ArrowLeft"?idx-1:e.key==="Home"?0:e.key==="End"?M.length-1:null;if(to===null)return;e.preventDefault();e.stopPropagation();var k=Math.max(0,Math.min(M.length-1,to));if(ref.current){var nativeRoot=ref.current.querySelector('[data-model-picker-power-slider]');if(nativeRoot)nativeRoot.dispatchEvent(new WheelEvent("wheel",{deltaY:k>idx?-120:120,bubbles:true,cancelable:true}));} }
-  return h('div',{ref:ref,'data-codex-orchestrator-header':'','data-codex-native-orch-slider':'',style:{'--color-chart-blue':m[3],'--color-chart-purple':m[3],'--color-accent':(i>1&&i===M.length-1?M[i-1][3]:m[3])},onKeyDown:keyboard},
+  var baseCol=(i>1&&i===M.length-1?M[i-1][3]:m[3]);
+  return h('div',{ref:ref,'data-codex-orchestrator-header':'','data-codex-native-orch-slider':'',style:{'--color-chart-blue':m[3],'--color-chart-purple':m[3],'--color-accent':baseCol,'--blue-400':baseCol,'--purple-800':'color-mix(in srgb, '+m[3]+' 80%, black)','--color-persistent-solid':'color-mix(in srgb, '+m[3]+' 72%, white)'},onKeyDown:keyboard},
    h('div',{style:{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:40,padding:'2px 4px',textAlign:'center'}},
     h('div',{style:{fontSize:14,lineHeight:'20px',fontWeight:500,color:codexOrchLight(m[3])}},m[1]),
     h('div',{style:{fontSize:12,lineHeight:'16px',opacity:.5,whiteSpace:'nowrap'}},m[2])),
-   Slider?h('div',{'data-codex-orchestrator-slider':'',tabIndex:0,role:'group','aria-label':codexOrchL('Orkestratör modu'),'aria-valuenow':i,'aria-valuetext':m[1]},h(Slider,{active:true,disabled:!scopeId,fastModeEnabled:false,initialOptionId:m[0],keyboardControlFocused:false,onSelectOption:pick,onCommitOption:pick,onCancelOption:function(){},onConfirmCurrentOption:function(){},onDragToMax:function(){},options:options,selectedOptionId:m[0],shouldReduceMotion:reduced,transitionsReady:transitionsReady})):null,
+   Slider?h('div',{'data-codex-orchestrator-slider':'',tabIndex:0,role:'group','aria-label':codexOrchL('Orkestratör modu'),'aria-valuenow':i,'aria-valuetext':m[1]},h(Slider,{active:true,disabled:!scopeId,fastModeEnabled:false,initialOptionId:m[0],keyboardControlFocused:false,onSelectOption:pick,onCommitOption:pick,onCancelOption:function(){},onConfirmCurrentOption:function(){},onDragToMax:function(){},options:options,sections:sections,selectedOptionId:m[0],shouldReduceMotion:reduced,transitionsReady:transitionsReady})):null,
    h('div',{style:{height:.5,margin:'6px 8px 0',background:'color-mix(in srgb, currentColor 12%, transparent)'}}));
  };
 
@@ -828,8 +830,15 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
   try{var set=window.__codexInstList;if(set){var found=null;set.forEach(function(it){if(it&&it.tk&&it.tk.current===btn)found=it});if(found){btn.__codexInst=found;return found}}}catch(e){}
   return {sel:window.__codexPickerSel&&window.__codexPickerSel[which],models:window.__codexPickerModels&&window.__codexPickerModels[which],handlers:window.__codexPickerHandlers&&window.__codexPickerHandlers[which]};
  }
+ function pickModels(inst,which){
+  if(inst&&inst.models&&Array.isArray(inst.models.models)&&inst.models.models.length)return inst.models;
+  var pm=window.__codexPickerModels;
+  if(pm&&pm[which]&&Array.isArray(pm[which].models)&&pm[which].models.length)return pm[which];
+  if(which==='sub'&&pm&&pm.main&&Array.isArray(pm.main.models)&&pm.main.models.length)return pm.main;
+  return (inst&&inst.models)||(pm&&pm[which]);
+ }
  function cycleModel(which,dir,btn){
-  var inst=pickInst(btn,which),S=inst&&inst.sel||(window.__codexPickerSel&&window.__codexPickerSel[which]),M=inst&&inst.models||(window.__codexPickerModels&&window.__codexPickerModels[which]);
+  var inst=pickInst(btn,which),S=inst&&inst.sel||(window.__codexPickerSel&&window.__codexPickerSel[which]),M=pickModels(inst,which);
   if(!S||!M||!Array.isArray(M.models)||!S.selectComposerModelAndReasoningEffort)return false;
   var list=M.models.filter(function(m){return m&&m.model&&!m.hidden});if(!list.length)return false;
   var cur=(S.modelSettings&&S.modelSettings.model)||M.modelId,i=list.findIndex(function(m){return m.model===cur});
@@ -839,7 +848,7 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
   try{Promise.resolve(S.selectComposerModelAndReasoningEffort(nm.model,eff,function(){})).catch(function(){})}catch(e){return false}return true;
  }
  function stepEffort(which,dir,btn){
-  var inst=pickInst(btn,which),S=inst&&inst.sel||(window.__codexPickerSel&&window.__codexPickerSel[which]),M=inst&&inst.models||(window.__codexPickerModels&&window.__codexPickerModels[which]);
+  var inst=pickInst(btn,which),S=inst&&inst.sel||(window.__codexPickerSel&&window.__codexPickerSel[which]),M=pickModels(inst,which);
   if(!S||!S.modelSettings||!M||!Array.isArray(M.models))return false;
   var cur=S.modelSettings.model||M.modelId,m=M.models.filter(function(x){return x&&x.model===cur})[0];if(!m)return false;
   var list=(m.supportedReasoningEfforts||[]).map(function(x){return x&&x.reasoningEffort||x}).filter(function(x){return x&&x!=='persistent'});if(list.length<2)return false;

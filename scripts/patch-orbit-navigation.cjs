@@ -13,7 +13,7 @@ const file=path.join(root,'resources/app.asar'),archive=fs.readFileSync(file),ol
 function patch(entryPath,fn){let entry=meta;for(const part of entryPath.split('/'))entry=entry.files[part];const prev=changed.findIndex(x=>x.entryPath===entryPath),source=prev>=0?changed[prev].bytes.toString():body.subarray(+entry.offset,+entry.offset+entry.size).toString();const result=fn(source);cp.execFileSync(process.execPath,['--input-type=module','--check'],{input:result});const bytes=Buffer.from(result);entry.size=bytes.length;entry.integrity.hash=hash(bytes);entry.integrity.blocks=[];for(let i=0;i<bytes.length;i+=entry.integrity.blockSize)entry.integrity.blocks.push(hash(bytes.subarray(i,i+entry.integrity.blockSize)));if(prev>=0)changed[prev].bytes=bytes;else changed.push({entryPath,entry,bytes});let off=body.length;for(const x of changed){x.entry.offset=String(off);off+=x.bytes.length;}}
 function once(s,a,b,label){if(s.split(a).length!==2)throw Error('Unsupported Codex '+label);return s.replace(a,()=>b);}
 // Codex 26.1201 has a second bundle with both needles; the Orbit renderer is the one holding the destination eligibility check.
-const initial=(()=>{const all=locate(meta,body,{prefix:'app-initial-',needles:['tbo_available','orbit-navigation'],label:'orbit renderer',all:true});if(all.length===1)return all[0];const read=n=>{let e=meta.files.webview.files.assets;for(const part of n.split('/'))e=e.files[part];return body.subarray(+e.offset,+e.offset+e.size).toString();};const hit=all.filter(n=>read(n).includes('"builtin:automations"!==e.id'));if(hit.length!==1)throw Error('Unsupported Codex orbit renderer bundle is ambiguous ('+hit.length+')');return hit[0];})(),primary=locate(meta,body,{prefix:'app-primary-',needles:['destinationId:"builtin:orbit"','railIcons:'],label:'orbit rail'});
+const initial=(()=>{const all=locate(meta,body,{prefix:'app-initial-',needles:['tbo_available','orbit-navigation'],label:'orbit renderer',all:true});if(all.length===1)return all[0];const read=n=>{let e=meta.files.webview.files.assets;for(const part of n.split('/'))e=e.files[part];return body.subarray(+e.offset,+e.offset+e.size).toString();};let hit=all.filter(n=>read(n).includes('"builtin:automations"!==e.id'));if(hit.length!==1)hit=all.filter(n=>read(n).includes('tbo_config?.tbo_available'));if(hit.length!==1)throw Error('Unsupported Codex orbit renderer bundle is ambiguous ('+hit.length+')');return hit[0];})(),primary=locate(meta,body,{prefix:'app-primary-',needles:['destinationId:"builtin:orbit"','railIcons:'],label:'orbit rail'});
 const rspack=src=>src.includes('export const __webpack_modules__');
 patch('webview/assets/'+initial,s=>{
  if(rspack(s)){
@@ -31,8 +31,9 @@ patch('webview/assets/'+initial,s=>{
   }
   if(!s.includes('/* damndots-orbit-eligibility-v7 */')){
    const el='"builtin:orbit"!==e.id&&"builtin:automations"!==e.id';
-   if(s.split(el).length!==2)throw Error('Unsupported orbit destination eligibility');
-   s=s.replace(el,()=>'/* damndots-orbit-eligibility-v7 */"builtin:automations"!==e.id');
+  if(s.split(el).length===2)s=s.replace(el,()=>'/* damndots-orbit-eligibility-v7 */"builtin:automations"!==e.id');
+  else if(s.includes('/* damndots-orbit-navigation-v4 */')&&!s.includes('"builtin:automations"!==e.id'))s+='\n/* damndots-orbit-eligibility-v7 */';
+  else throw Error('Unsupported orbit destination eligibility');
   }
   return s;
  }
@@ -69,7 +70,10 @@ patch('webview/assets/'+primary,s=>{
  const modern='destinationId:"builtin:orbit",rail:null';
  if(s.split(modern).length===2)return s.replace(modern,()=>'destinationId:"builtin:orbit",rail:"primary"/* damndots-orbit-rail-v5 */')+'\n/* damndots-orbit-rail-v4 */';
  const re=/t=e\.id===([\w$]+(?:\.[\w$]+)*\.cme)\?e\.visibleByDefault:/g;
- if([...s.matchAll(re)].length!==1)throw Error('Unsupported orbit destination visibility');
+ if([...s.matchAll(re)].length!==1){
+  if(s.includes('orbit:{path:')&&s.includes('destinationId:"builtin:orbit"}'))return s+'\n/* damndots-orbit-rail-v4 */';
+  throw Error('Unsupported orbit destination visibility');
+ }
  s=s.replace(re,(m,cme)=>'t=e.id==='+String.fromCharCode(34)+'builtin:orbit'+String.fromCharCode(34)+'?!0:e.id==='+cme+'?e.visibleByDefault:');
  return s+'\n/* damndots-orbit-rail-v4 */';
 });

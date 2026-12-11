@@ -46,8 +46,8 @@ function patchShutdownGuard(source){
  }
  out=replaceUnique(
   out,
-  /([\w$]+)\.ipcMain\.on\(([\w$.]+),([\w$]+)=>\{if\(!([\w$]+)\(\3\)\)return;let\[([\w$]+)\]=\3\.ports,([\w$]+)=([\w$]+)\(\3\.sender\),([\w$]+)=\6\?\.createAppHost\(\3\.sender\),/g,
-  (_,electron,ch,ev,trust,port,ctx,getCtx,host)=>electron+'.ipcMain.on('+ch+','+ev+'=>{if(!'+trust+'('+ev+'))return;let['+port+']='+ev+'.ports,'+ctx+'='+getCtx+'('+ev+'.sender);if(null=='+port+'||null!='+ctx+'&&!'+ctx+'.appServerConnectionRegistry?.getMaybeConnection?.("local")){'+port+'?.close();return;}let '+host+'='+ctx+'?.createAppHost('+ev+'.sender),',
+  /([\w$]+)\.ipcMain\.on\(([\w$.]+),([\w$]+)=>\{if\(!([\w$]+)\(\3\)\)return;let\[([\w$]+)\]=\3\.ports,([\w$]+)=([\w$]+)\(\3\.sender\)(?:,([\w$]+)=\6\?\.createAppHost\(\3\.sender\),|;(if\(null!=\3\.senderFrame&&\6\?\.networkOnline\.connect\([^;]+\)\)return;let [\w$]+=!1,[\w$]+=\6\?\.createAppHost\(\3\.sender,))/g,
+  (_,electron,ch,ev,trust,port,ctx,getCtx,host,rest)=>electron+'.ipcMain.on('+ch+','+ev+'=>{if(!'+trust+'('+ev+'))return;let['+port+']='+ev+'.ports,'+ctx+'='+getCtx+'('+ev+'.sender);if(null=='+port+'||null!='+ctx+'&&!'+ctx+'.appServerConnectionRegistry?.getMaybeConnection?.("local")){'+port+'?.close();return;}'+(rest||('let '+host+'='+ctx+'?.createAppHost('+ev+'.sender),')),
   'app-host-ipc'
  );
  return out+'\n'+SHUTDOWN_GUARD_MARKER+'\n';
