@@ -89,10 +89,14 @@ const primary=Object.keys(assets).find(n=>n.startsWith('app-primary-')&&n.endsWi
 if(primary)patch('webview/assets/'+primary,s=>s.includes('function codexSubagentSelection(')?s:require('./desktop-features/native-subpicker.cjs')(s,rep,sub));
 else{
  const rs=require('./desktop-features/native-subpicker-rspack.cjs');
- const sliderName=locate(meta,body,{needles:['initialOptionId:','keyboardControlFocused:','onDragToMax'],label:'power slider'}),sliderEntry=assets.async.files[sliderName.replace(/^async\//,'')];
- const textClass=(body.subarray(+sliderEntry.offset,+sliderEntry.offset+sliderEntry.size).toString().match(/ModelPickerTriggerModelText-[\w-]+/)||[])[0];if(!textClass)throw Error('Unsupported Codex model label class');
+ const sliderName=locate(meta,body,{needles:['initialOptionId:','keyboardControlFocused:'],label:'power slider'}),sliderEntry=assets.async.files[sliderName.replace(/^async\//,'')];
+ const clsKeys=['ModelPickerTriggerModelText','ModelPickerTriggerModelLabel','ModelPickerTriggerEffortViewport','ModelPickerTriggerEffortLayers','ModelPickerTriggerEffortLabel','ModelPickerTriggerEffortText'];
+ const clsMap={},scanCls=src=>{for(const k of clsKeys){if(clsMap[k])continue;const m=src.match(new RegExp(k+':"([^"]+)"'))||src.match(new RegExp('('+k+'-[\\w-]+)'));if(m)clsMap[k]=m[1];}};
+ scanCls(body.subarray(+sliderEntry.offset,+sliderEntry.offset+sliderEntry.size).toString());
+ if(clsKeys.some(k=>!clsMap[k])&&assets.async&&assets.async.files)for(const e of Object.values(assets.async.files)){if(clsKeys.every(k=>clsMap[k]))break;if(e&&e.offset!==undefined)scanCls(body.subarray(+e.offset,+e.offset+e.size).toString());}
+ const textClass=clsMap.ModelPickerTriggerModelText;if(!textClass)throw Error('Unsupported Codex model label class');
  patch('webview/assets/'+locate(meta,body,{needles:['composer.openModelPicker','permissionsHostId:','persistent'],label:'model picker'}),s=>s.includes('function codexSubagentSelection(')?s:rs.picker(s,rep,sub,textClass));
- patch('webview/assets/'+sliderName,rs.slider);
+ patch('webview/assets/'+sliderName,s=>rs.slider(s,clsMap));
 }
 const builds=meta.files['.vite'].files.build.files,main=require('./desktop-build-targets.cjs').mainBuildName(builds,n=>body.subarray(+builds[n].offset,+builds[n].offset+builds[n].size).toString());
 const readBuild=n=>body.subarray(+builds[n].offset,+builds[n].offset+builds[n].size).toString();

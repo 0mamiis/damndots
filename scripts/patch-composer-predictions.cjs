@@ -32,9 +32,10 @@ function(m,thread,providerOut,list,modelOut){return list+"?.includes("+thread+".
 must("prediction parameters",[/configuredReasoningEffort:([\w$]+),unsupportedModels:/],function(m,name){return "configuredReasoningEffort:"+name+",predictionModel:damndotsPredictionModel=null,predictionFast:damndotsPredictionFast=false,unsupportedModels:";});
 must("prediction call site",[/configuredReasoningEffort:([\w$]+)\.prediction_reasoning_effort,unsupportedModels:([\w$]+)\.unsupported_models/],function(m,cfg,models){return "configuredReasoningEffort:"+cfg+".prediction_reasoning_effort,predictionModel:"+cfg+".damndotsPredictionModel,predictionFast:"+cfg+".damndotsPredictionFast,unsupportedModels:"+models+".unsupported_models";});
 // Codex 26.1103 only has thread/sample (always the chat model). Older builds had a separate request path with a model field.
-const sampleOnly=/if\(!((?:\(0,[\w$]+\.[\w$]+\))|[\w$]+)\(([\w$]+)\.appServerVersion,"threadSample"\)\)return null;let ([\w$]+)=await ([\w$]+)\.sampleThread\(/.test(source);
+const sampleOnlyRe=/if\(!((?:\(0,[\w$]+\.[\w$]+\))|[\w$]+)\(([\w$]+)\.appServerVersion,"threadSample"\)\)return null;let ((?:[\w$]+=[^;]+,)?)([\w$]+)=await ([\w$]+)\.sampleThread\(/;
+const sampleOnly=sampleOnlyRe.test(source);
 if(sampleOnly){
- must("thread sample gate",[/if\(!((?:\(0,[\w$]+\.[\w$]+\))|[\w$]+)\(([\w$]+)\.appServerVersion,"threadSample"\)\)return null;let ([\w$]+)=await ([\w$]+)\.sampleThread\(/],function(m,fn,client,res,c2){return "if(!damndotsPredictionModel&&!damndotsPredictionFast&&!"+fn+"("+client+".appServerVersion,\"threadSample\"))return null;let "+res+"=await damndotsSampleThread("+client+",damndotsPredictionModel,damndotsPredictionFast,";});
+ must("thread sample gate",[sampleOnlyRe],function(m,fn,client,pre,res,c2){return "if(!damndotsPredictionModel&&!damndotsPredictionFast&&!"+fn+"("+client+".appServerVersion,\"threadSample\"))return null;let "+pre+res+"=await damndotsSampleThread("+client+",damndotsPredictionModel,damndotsPredictionFast,";});
 }else{
  must("thread sample gate",
  [/if\(([\w$]+)&&([\w$]+)\.(\w+)\(([\w$]+)\.appServerVersion,"threadSample"\)\)/,

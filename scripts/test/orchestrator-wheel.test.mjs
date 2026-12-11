@@ -44,3 +44,29 @@ test('main picker scroll over thinking wins when the animated model label overla
  scroll(115,100);
  assert.deepEqual(changes,[['thinking','opus','high'],['model','sonnet']]);
 });
+
+test('main picker scroll falls back to populated global models when inst.models is still empty',()=>{
+ const picker={
+  hasAttribute:()=>false,getAttribute:name=>name==='data-composer-navigation-target'?'reasoning':null,
+  querySelectorAll:()=>[],
+ };
+ const models=['opus','sonnet'].map(model=>({model,supportedReasoningEfforts:['medium','high']}));
+ const changes=[];
+ picker.__codexInst={
+  models:{models:undefined,modelId:'opus'},
+  sel:{modelSettings:{model:'opus',reasoningEffort:'medium'},
+   setModelAndReasoningEffort:(...args)=>changes.push(['thinking',...args]),
+   selectComposerModelAndReasoningEffort:model=>changes.push(['model',model])},
+ };
+ let handler,time=100;
+ const window={
+  addEventListener:(event,listener)=>{if(event==='wheel')handler=listener},
+  __codexPickerModels:{main:{models,modelId:'opus'}},
+ };
+ runInNewContext(wheel,{window,setInterval(){},Date:{now:()=>time+=100}});
+ window.__codexScrollControls={enabled:true,thinking:binding('any'),model:binding('any')};
+ handler({target:{closest:s=>s==='button'?picker:null},clientX:10,deltaY:-100,preventDefault(){},stopPropagation(){}});
+ window.__codexScrollControls={enabled:true,thinking:{on:false,key:'none',zone:'any'},model:binding('any')};
+ handler({target:{closest:s=>s==='button'?picker:null},clientX:10,deltaY:100,preventDefault(){},stopPropagation(){}});
+ assert.deepEqual(changes,[['thinking','opus','high'],['model','sonnet']]);
+});
