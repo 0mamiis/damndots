@@ -134,6 +134,33 @@ public static class DotsDesktopLauncher {
   Log("Dots services did not become ready in time");
   return false;
  }
+ static bool StartCompanionAndWait(){
+  try{
+   string cfgPath=Path.Combine(Root,"desktop-launcher.json");
+   if(!File.Exists(cfgPath))return false;
+   var cfg=Json(cfgPath);
+   if(cfg==null||!cfg.ContainsKey("companion")||cfg["companion"]==null)return false;
+   string companion=cfg["companion"].ToString().Trim();
+   if(string.IsNullOrEmpty(companion)||!File.Exists(companion))return false;
+   int waitSec=20;
+   if(cfg.ContainsKey("waitSeconds")&&cfg["waitSeconds"]!=null){
+    int parsed;if(int.TryParse(cfg["waitSeconds"].ToString(),out parsed)&&parsed>=1&&parsed<=60)waitSec=parsed;
+   }
+   string extraArgs=(cfg.ContainsKey("companionArgs")&&cfg["companionArgs"]!=null)?cfg["companionArgs"].ToString():"";
+   bool isVbs=companion.EndsWith(".vbs",StringComparison.OrdinalIgnoreCase);
+   var psi=new ProcessStartInfo();
+   psi.FileName=isVbs?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"wscript.exe"):companion;
+   psi.Arguments=isVbs?("\""+companion+"\""+(string.IsNullOrEmpty(extraArgs)?"":" "+extraArgs)):extraArgs;
+   psi.WorkingDirectory=Path.GetDirectoryName(companion);
+   psi.UseShellExecute=false;psi.CreateNoWindow=true;psi.WindowStyle=ProcessWindowStyle.Hidden;
+   Log("Starting companion and waiting up to "+waitSec+"s for managed Codex");
+   using(var p=Process.Start(psi)){}
+   int steps=waitSec*4;
+   for(int i=0;i<steps;i++){if(Ready()){Log("Managed Codex became ready after companion start");return true;}Thread.Sleep(250);}
+   Log("Managed Codex did not become ready within "+waitSec+"s after companion start");
+   return false;
+  }catch(Exception ex){Log("companion start failed: "+ex.Message);return false;}
+ }
  // Codex 26.1027+ keeps window storage in %APPDATA%\Codex\web. The package container redirects that to the package profile;
  // the managed copy runs outside the container, so link the folder to the same profile while no managed window is open.
  static void LinkPackageProfile(){
@@ -163,8 +190,12 @@ public static class DotsDesktopLauncher {
      ApplyStaged();
      LinkPackageProfile();
      if(!Ready()){
-      if(managedOnly)return 4;
-      if(!WaitForDots()){Original(forwardArgs);return 0;}
+      if(!WaitForDots()&&!StartCompanionAndWait()){
+       if(managedOnly)return 4;
+       Original(forwardArgs);return 0;
+      }
+      ApplyPending();
+      ApplyStaged();
      }
      bool sawManaged=ManagedProcess();
      for(int attempt=0;attempt<3;attempt++){

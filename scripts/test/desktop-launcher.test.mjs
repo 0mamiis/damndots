@@ -119,3 +119,33 @@ test('windowless launcher waits for a slow-closing managed process before launch
   assert(path.resolve(root).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});
  }
 });
+test('windowless launcher starts configured companion and waits for managed Codex readiness',{skip:!version},async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'dots-launch-comp-')),dir=path.join(root,'desktop-features'),app=path.join(dir,'app');
+ try{
+  fs.mkdirSync(path.join(app,'resources'),{recursive:true});
+  const appCode='using System;using System.IO;using System.Threading;public static class Fixture{public static void Main(){File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"launched.txt"),"ok");Thread.Sleep(2500);}}';
+  const compCode='using System;using System.IO;using System.Threading;public static class Companion{public static void Main(string[] args){Thread.Sleep(400);File.WriteAllText(args[0],"alive");}}';
+  const appStub=path.join(root,'fixture.cs'),compStub=path.join(root,'companion.cs');
+  fs.writeFileSync(appStub,appCode);fs.writeFileSync(compStub,compCode);
+  const launcherSource=path.resolve('scripts/main-codex/desktop-launcher.cs'),compile=path.join(root,'compile.ps1');
+  const compExe=path.join(root,'companion.exe');
+  fs.writeFileSync(compile,[
+   "$ErrorActionPreference='Stop'",
+   'Add-Type -TypeDefinition ([IO.File]::ReadAllText('+quote(appStub)+')) -OutputAssembly '+quote(path.join(app,'ChatGPT.exe'))+' -OutputType WindowsApplication',
+   'Add-Type -TypeDefinition ([IO.File]::ReadAllText('+quote(compStub)+')) -OutputAssembly '+quote(compExe)+' -OutputType WindowsApplication',
+   'Add-Type -TypeDefinition ([IO.File]::ReadAllText('+quote(launcherSource)+')) -OutputAssembly '+quote(path.join(root,'desktop-launcher.exe'))+" -OutputType WindowsApplication -ReferencedAssemblies @('System.dll','System.Web.Extensions.dll')"
+  ].join('\n'));
+  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',compile],{windowsHide:true,timeout:20000});
+  const active={exe:path.join(app,'ChatGPT.exe'),packageVersion:version,exeHash:sha(fs.readFileSync(path.join(app,'ChatGPT.exe')))};
+  fs.writeFileSync(path.join(dir,'active.json'),JSON.stringify(active));
+  fs.writeFileSync(path.join(root,'desktop-launcher.json'),JSON.stringify({companion:compExe,companionArgs:'"'+path.join(dir,'heartbeat')+'"',waitSeconds:10}));
+  execFileSync(path.join(root,'desktop-launcher.exe'),['--managed'],{windowsHide:true,timeout:20000});
+  assert.equal(fs.readFileSync(path.join(app,'launched.txt'),'utf8'),'ok');
+  const log=fs.readFileSync(path.join(root,'desktop-launcher.log'),'utf8');
+  assert.match(log,/Starting companion and waiting/);
+  assert.match(log,/Managed Codex became ready after companion start/);
+ }finally{
+  await new Promise(resolve=>setTimeout(resolve,1200));
+  assert(path.resolve(root).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+ }
+});
