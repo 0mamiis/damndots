@@ -33,7 +33,11 @@ test('Dots native bootstrap keeps the app navigation rail alongside Dot features
   assert.equal(payload.feature_gates['3085093835'].value,true);
   assert.equal(payload.feature_gates['775990392'].value,true);
   assert.equal(payload.feature_gates['970190263'].value,true);
+  assert.equal(payload.feature_gates['1506311413'].value,true);
   assert.equal(payload.hash_used,'djb2');
+  const settings=await f.app.inject({method:'GET',url:'/backend-api/accounts/acct_local_orbit/settings',headers:{authorization:'Bearer '+token}});
+  assert.equal(settings.statusCode,200);
+  assert.equal(settings.json().beta_settings.windows_computer_use,true);
  }finally{await f.cleanup();}
 });
 test('native composer predictions require an installed patch and explicit opt-in',async()=>{

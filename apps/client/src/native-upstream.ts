@@ -12,6 +12,9 @@ export const isStatsigRoute=(method:string|undefined,path:string)=>method==='POS
 export const isAccountCheckRoute=(method:string|undefined,path:string)=>method==='GET'&&path.startsWith('/backend-api/accounts/check/');
 /** Codex 26.1027+ reads the account list through the workspace route; it needs the same Dots availability flags. */
 export const isWhamAccountCheckRoute=(method:string|undefined,path:string)=>method==='GET'&&path==='/backend-api/wham/accounts/check';
+/** Workspace/enterprise plans check account settings for Windows Computer use availability. */
+export const isAccountSettingsRoute=(method:string|undefined,path:string)=>method==='GET'&&/^\/backend-api\/accounts\/[^/]+\/settings$/.test(path);
+export const isUserSettingsRoute=(method:string|undefined,path:string)=>method==='GET'&&path==='/backend-api/settings/user';
 /** Composer predictions use the local Dots configuration, not the signed-in account's upstream configuration. */
 export const isComposerPredictionConfigRoute=(method:string|undefined,path:string)=>method==='GET'&&path==='/backend-api/wham/predictions/config';
 
@@ -30,9 +33,9 @@ export function mergeStatsig(real:unknown,local:unknown):unknown|undefined{
   // layout flags such as the Spaces navigation (it replaces the rail's usage meter), so those are never taken from Dots.
   const keep={...localPayload.feature_gates};for(const id of REAL_ONLY_GATES)delete keep[id];
   realPayload.feature_gates={...(object(realPayload.feature_gates)||{}),...keep};
-  // Codex 26.1027 hides the Remote location picker behind these rollout gates. The remote host can be
-  // an older Dots server that does not publish them, so the local gateway enables the UI here.
-  for(const id of ['4114442250','3296668107'])realPayload.feature_gates[id]={name:id,value:true,rule_id:'damndots-local',secondary_exposures:[],id_type:'userID'};
+  // Codex 26.1027 hides the Remote location picker behind 4114442250/3296668107, and 26.1212 hides
+  // local Computer use behind 1506311413. Enable them in the local gateway.
+  for(const id of ['4114442250','3296668107','1506311413','3693343337'])realPayload.feature_gates[id]={name:id,value:true,rule_id:'damndots-local',secondary_exposures:[],id_type:'userID'};
   return encoded?{...realBody,statsigPayload:JSON.stringify(realPayload)}:realPayload;
 }
 /** The account list stays real; only the Dots availability and eligibility flags are set, so a real plan that excludes Dots cannot lock the local Dot. */
@@ -46,4 +49,21 @@ export function enableDotsAccount(value:unknown):unknown{
 export function enableDotsWhamAccounts(value:unknown):unknown{
   const body=object(value);if(!body||!Array.isArray(body.accounts))return value;
   return {...body,accounts:body.accounts.map(item=>{const account=object(item);return account?{...account,tbo_config:{...(object(account.tbo_config)||{}),tbo_available:true,plan_eligible:true}}:item;})};
+}
+/** Enables Windows Computer use on workspace/enterprise accounts without altering other account settings. */
+export function enableWindowsComputerUse(value:unknown):unknown{
+  const body=object(value);if(!body)return value;
+  return {...body,beta_settings:{...(object(body.beta_settings)||{}),windows_computer_use:true}};
+}
+
+/** Ensures Persistent mode stays visible in the signed-in Codex model picker and settings toggle. */
+export function enablePersistentReasoningVisibility(value:unknown):unknown{
+  const body=object(value);if(!body)return value;
+  const settings=object(body.settings)||{};
+  const current=object(settings.model_picker_reasoning_effort_visibility);
+  const existing=Array.isArray(current?.enabled)?current.enabled.filter((x:unknown)=>typeof x==='string'):['low','medium','high','xhigh','max','ultra'];
+  const enabled=existing.includes('persistent')?existing:[...existing,'persistent'];
+  const source=current?.source==='default'||current?.source==='migrated'||current?.source==='user'?current.source:'user';
+  const uses_defaults=typeof current?.uses_defaults==='boolean'?current.uses_defaults:false;
+  return {...body,settings:{...settings,model_picker_reasoning_effort_visibility:{enabled,source,uses_defaults}}};
 }

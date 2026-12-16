@@ -847,13 +847,25 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
   if(sup.length&&sup.indexOf(eff)<0)eff=nm.defaultReasoningEffort||sup[0]||eff;
   try{Promise.resolve(S.selectComposerModelAndReasoningEffort(nm.model,eff,function(){})).catch(function(){})}catch(e){return false}return true;
  }
- function stepEffort(which,dir,btn){
+ var persistentHold={btn:null,model:null,count:0,at:0},PERSISTENT_SCROLL_STEPS=3,PERSISTENT_SCROLL_WINDOW_MS=2500;
+ function resetPersistentHold(){persistentHold.btn=null;persistentHold.model=null;persistentHold.count=0;persistentHold.at=0;}
+ function stepEffort(which,dir,btn,now){
   var inst=pickInst(btn,which),S=inst&&inst.sel||(window.__codexPickerSel&&window.__codexPickerSel[which]),M=pickModels(inst,which);
   if(!S||!S.modelSettings||!M||!Array.isArray(M.models))return false;
   var cur=S.modelSettings.model||M.modelId,m=M.models.filter(function(x){return x&&x.model===cur})[0];if(!m)return false;
-  var list=(m.supportedReasoningEfforts||[]).map(function(x){return x&&x.reasoningEffort||x}).filter(function(x){return x&&x!=='persistent'});if(list.length<2)return false;
-  var i=list.indexOf(S.modelSettings.reasoningEffort),j=Math.max(0,Math.min(list.length-1,(i<0?list.indexOf(m.defaultReasoningEffort):i)+dir));if(j===i)return true;
-  try{Promise.resolve(S.setModelAndReasoningEffort(cur,list[j])).catch(function(){})}catch(x){return false}return true;
+  var list=(m.supportedReasoningEfforts||[]).map(function(x){return x&&x.reasoningEffort||x}).filter(function(x){return x&&(which==='main'||x!=='persistent')});if(list.length<2)return false;
+  var curEffort=S.modelSettings.reasoningEffort;
+  var i=list.indexOf(curEffort),j=Math.max(0,Math.min(list.length-1,(i<0?list.indexOf(m.defaultReasoningEffort):i)+dir));if(j===i){resetPersistentHold();return true;}
+  var nextEffort=list[j];
+  if(nextEffort==='persistent'&&curEffort!=='persistent'){
+   var ts=typeof now==="number"?now:Date.now();
+   if(persistentHold.btn===btn&&persistentHold.model===cur&&ts-persistentHold.at<=PERSISTENT_SCROLL_WINDOW_MS){persistentHold.count++;}
+   else{persistentHold.btn=btn;persistentHold.model=cur;persistentHold.count=1;}
+   persistentHold.at=ts;
+   if(persistentHold.count<PERSISTENT_SCROLL_STEPS)return true;
+   resetPersistentHold();
+  }else{resetPersistentHold();}
+  try{Promise.resolve(S.setModelAndReasoningEffort(cur,nextEffort)).catch(function(){})}catch(x){return false}return true;
  }
  function triggerAt(e){
   var t=e.target&&e.target.closest?e.target.closest('button'):null;
@@ -927,10 +939,10 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
   if(action==='thinking'&&typeof fn!=='function'&&!(inst&&inst.sel)&&!(window.__codexPickerSel&&window.__codexPickerSel[which]))return;
   e.preventDefault();e.stopPropagation();
   var now=Date.now();if(now-last<45)return;last=now;
-  if(action==='mode'){var scope=(inst&&inst.scope)||t.getAttribute('data-codex-scope')||codexOrchestratorComposerScope(),idx=codexOrchestratorGet(scope),to=Math.max(0,Math.min(CODEX_ORCH_MODES.length-1,idx+dir));if(to!==idx)codexOrchestratorSet(to,scope);return}
-  if(action==='model'){var okc=false;try{okc=cycleModel(which,-dir,t)}catch(x){window.__codexWheelErr=String(x&&x.message||x)}window.__codexWheelDbg={which:which,dir:dir,ok:okc};return}
-  if(action==='fast'){try{cycleFast(which,dir,t)}catch(x){window.__codexWheelErr=String(x&&x.message||x)}return}
-  var done=false;try{done=stepEffort(which,dir,t)}catch(x){}
+  if(action==='mode'){resetPersistentHold();var scope=(inst&&inst.scope)||t.getAttribute('data-codex-scope')||codexOrchestratorComposerScope(),idx=codexOrchestratorGet(scope),to=Math.max(0,Math.min(CODEX_ORCH_MODES.length-1,idx+dir));if(to!==idx)codexOrchestratorSet(to,scope);return}
+  if(action==='model'){resetPersistentHold();var okc=false;try{okc=cycleModel(which,-dir,t)}catch(x){window.__codexWheelErr=String(x&&x.message||x)}window.__codexWheelDbg={which:which,dir:dir,ok:okc};return}
+  if(action==='fast'){resetPersistentHold();try{cycleFast(which,dir,t)}catch(x){window.__codexWheelErr=String(x&&x.message||x)}return}
+  var done=false;try{done=stepEffort(which,dir,t,now)}catch(x){}
   if(!done&&typeof fn==='function')try{fn()}catch(x){}
  },{capture:true,passive:false});
 })();

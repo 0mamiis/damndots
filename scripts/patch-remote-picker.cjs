@@ -16,18 +16,17 @@ const close=/closeDropdown:([\w$]+),openHandoffDialog:/;
 const css='[class*="scrollSection-"]>*{flex-shrink:0}.flex.w-max.min-w-full.items-center.gap-2:has([data-composer-navigation-target="workspace-project"])>:has([data-composer-navigation-target="workspace-project"]),.flex.w-max.min-w-full.items-center.gap-2>[data-composer-navigation-target="workspace-project"]{order:-1}';
 const assets=meta.files.webview.files.assets.files.async.files;
 // Codex 26.1103: the unified project/remote-host picker sits behind rollout gate 1678134557, which is off for this account.
-const gateRe=/\(0,[\w$]+\._U\)\([\w$]+\.JW,"(?:1678134557|4114442250)"\)|(?<![\w$.])e\([\w$]+\.JW,"(?:1678134557|4114442250)"\)/g;
+const gateRe=/\(0,[\w$]+\._U\)\([\w$]+\.[\w$]+,"(?:1678134557|4114442250)"\)|(?<![\w$.])e\([\w$]+\.[\w$]+,"(?:1678134557|4114442250)"\)/g;
 const gateHits=Object.keys(assets).filter(n=>/\.js$/.test(n)&&assets[n].size<2.5e7&&body.subarray(+assets[n].offset,+assets[n].offset+assets[n].size).toString().includes('"1678134557"')||body.subarray(+assets[n].offset,+assets[n].offset+assets[n].size).toString().includes('"4114442250"'));
 
-const hits=Object.keys(assets).filter(n=>/\.js$/.test(n)&&assets[n].size<2.5e7).filter(n=>{const s=body.subarray(+assets[n].offset,+assets[n].offset+assets[n].size).toString();return s.includes('composer.mode.startTask.header')&&cloud.test(s)&&list.test(s)&&close.test(s);});
+const hits=Object.keys(assets).filter(n=>/\.js$/.test(n)&&assets[n].size<2.5e7).filter(n=>{const s=body.subarray(+assets[n].offset,+assets[n].offset+assets[n].size).toString();return s.includes('composer.mode.startTask.header')&&(cloud.test(s)||listNoGap.test(s))&&list.test(s)&&close.test(s);});
 if(hits.length!==1)throw Error('Unsupported Codex work location menu ('+hits.length+')');
 patch('webview/assets/async/'+hits[0],s=>{
  if(s.includes('/* damndots-remote-picker-v3 */'))return s;
  s=s.replace(gateRe,'!0');
  const c=s.match(cloud),cl=s.match(close);
  const label='(/^tr/i.test(navigator.language)?"Uzak makine":"Remote machine")';
- const item='(0,'+c[1]+'.jsx)('+c[2]+'.ms.Item,{LeftIcon:'+c[3]+'.LL7,onClick:()=>{'+cl[1]+'();setTimeout(()=>{const b=document.querySelector(\'[data-composer-navigation-target="workspace-project"]\');b&&b.click()},80)},children:'+label+'},"damndots-remote-machine")';
- if(listOld.test(s)){const l=s.match(listOld);s=s.replace(listOld,()=>'children:['+l.slice(1,7).join(',')+','+item+','+l[7]+']})');}
+ if(c&&listOld.test(s)){const item='(0,'+c[1]+'.jsx)('+c[2]+'.ms.Item,{LeftIcon:'+c[3]+'.LL7,onClick:()=>{'+cl[1]+'();setTimeout(()=>{const b=document.querySelector(\'[data-composer-navigation-target="workspace-project"]\');b&&b.click()},80)},children:'+label+'},"damndots-remote-machine")';const l=s.match(listOld);s=s.replace(listOld,()=>'children:['+l.slice(1,7).join(',')+','+item+','+l[7]+']})');}
  // 26.1103 has the unified location picker (opened by the gates above) instead of this menu; leave this menu unchanged there.
  return s+'\ntry{if(typeof document!=="undefined"&&!document.getElementById("damndots-picker-rows")){const st=document.createElement("style");st.id="damndots-picker-rows";st.textContent='+JSON.stringify(css)+';document.head.appendChild(st)}}catch(e){}\n/* damndots-remote-picker-v3 */';
 });
@@ -37,19 +36,19 @@ if(menuHits.length>1)throw Error('Ambiguous Work in location menu');
 for(const n of menuHits)patch('webview/assets/async/'+n,s=>{
  if(s.includes('/* damndots-remote-menu */'))return s;
  const anchor=',!eU&&et?.onDefaultSelected!=null&&!eR&&';
- const j=s.match(/\(0,([\w$]+)\.jsx\)\(([\w$]+)\.ms\.Item,\{leftIconAsset:[\w$]+\.g,RightIcon:"local"/),r=s.match(/remote:([\w$]+)\.t,computer:/);
+ const j=s.match(/\(0,([\w$]+)\.jsx\)\(([\w$]+)\.(ms|m)\.Item,\{leftIconAsset:[\w$]+\.g,RightIcon:"local"/),r=s.match(/remote:([\w$]+)\.t,computer:/);
  if(!j||!r)throw Error('Work in location menu changed');
  const legacy=s.split(anchor).length===2;
  let cloudVar=null,localVar=null,rowsRe=null;
  if(!legacy){
   // Codex 26.1201: the rows are memoized variables rendered as children:[search,local,cloud,...].
-  const cm=s.match(/([\w$]+)=![\w$]+&&[\w$]+\?\.onDefaultSelected!=null&&/),lm=s.match(/([\w$]+)=null!=[\w$]+&&[\w$]+\.toLocaleLowerCase\(\)\.includes\([^?]{0,80}\?\(0,[\w$]+\.jsx\)\([\w$]+\.ms\.Item,\{leftIconAsset:[\w$]+\.g,RightIcon:"local"/);
+  const cm=s.match(/([\w$]+)=![\w$]+&&[\w$]+\?\.onDefaultSelected!=null&&/),lm=s.match(/([\w$]+)=null!=[\w$]+&&[\w$]+\.toLocaleLowerCase\(\)\.includes\([^?]{0,80}\?\(0,[\w$]+\.jsx\)\([\w$]+\.(?:ms|m)\.Item,\{leftIconAsset:[\w$]+\.g,RightIcon:"local"/);
   if(!cm||!lm)throw Error('Work in location menu changed');cloudVar=cm[1];localVar=lm[1];
   rowsRe=new RegExp('(children:\\[[\\w$]+,'+localVar.replace(/\$/g,'\\$')+','+cloudVar.replace(/\$/g,'\\$')+')(,)');
   if([...s.matchAll(new RegExp(rowsRe.source,'g'))].length!==1)throw Error('Work in location menu changed');
  }
  const label='(/^tr/i.test(navigator.language)?"Uzak makine":"Remote machine")';
- const item=',(0,'+j[1]+'.jsx)('+j[2]+'.ms.Item,{leftIconAsset:'+r[1]+'.t,onSelect:()=>{const q=()=>document.querySelector(\'[data-composer-navigation-target="workspace-project"]\'),go=()=>{const b=q();b&&b.getAttribute(\'aria-expanded\')!==\'true\'&&b.click()};setTimeout(go,250);setTimeout(go,700)},children:'+label+'},"damndots-remote-machine")';
+ const item=',(0,'+j[1]+'.jsx)('+j[2]+'.'+j[3]+'.Item,{leftIconAsset:'+r[1]+'.t,onSelect:()=>{const q=()=>document.querySelector(\'[data-composer-navigation-target="workspace-project"]\'),go=()=>{const b=q();b&&b.getAttribute(\'aria-expanded\')!==\'true\'&&b.click()};setTimeout(go,250);setTimeout(go,700)},children:'+label+'},"damndots-remote-machine")';
  s=s.replace(gateRe,'!0');
  s=legacy?s.replace(anchor,()=>item+anchor):s.replace(rowsRe,(_,head,comma)=>head+item+comma);
  return s+'\n/* damndots-remote-menu */';
