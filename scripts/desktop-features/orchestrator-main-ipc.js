@@ -7,20 +7,23 @@ try {
     if (!S.windows) S.windows = {};
     if (!S.viewScopes) S.viewScopes = {};
     if (!S.draftTransitions) S.draftTransitions = {};
-    const __dotsOrchFs = require("node:fs"), __dotsOrchPath = require("node:path"), __dotsOrchOs = require("node:os");
+    const __dotsOrchFs = require("node:fs"), __dotsOrchFsp = __dotsOrchFs.promises, __dotsOrchPath = require("node:path"), __dotsOrchOs = require("node:os");
     const __dotsOrchDir = __dotsOrchPath.join(__dotsOrchOs.homedir(), ".codex", "dots-local-bridge");
     const __dotsOrchStateFile = __dotsOrchPath.join(__dotsOrchDir, "orchestrator-state.json");
     const __dotsOrchClaimsFile = __dotsOrchPath.join(__dotsOrchDir, "orchestrator-claims.json");
+    let __dotsOrchDirReady = false, __dotsOrchLastPayload = null, __dotsOrchWriteChain = Promise.resolve();
     __dotsOrchElectron.ipcMain.handle("damndots:orchestrator-sync", (event, st) => {
       const url = String((event.senderFrame && event.senderFrame.url) || (event.sender && event.sender.getURL && event.sender.getURL()) || "");
       if (!url.startsWith("app://-/")) return null;
       try {
-        const ext = JSON.parse(__dotsOrchFs.readFileSync(__dotsOrchClaimsFile, "utf8"));
-        if (ext && typeof ext === "object") {
-          if (Number.isFinite(ext.consumedAt) && ext.consumedAt > S.consumedAt) S.consumedAt = ext.consumedAt;
-          if (ext.claims && typeof ext.claims === "object") for (const k of Object.keys(ext.claims)) if (typeof ext.claims[k] === "string") S.claims[k] = ext.claims[k];
-          if (ext.draftClaims && typeof ext.draftClaims === "object") for (const k of Object.keys(ext.draftClaims)) if (ext.draftClaims[k]) S.draftClaims[k] = true;
-          try { __dotsOrchFs.unlinkSync(__dotsOrchClaimsFile); } catch {}
+        if (__dotsOrchFs.existsSync(__dotsOrchClaimsFile)) {
+          const ext = JSON.parse(__dotsOrchFs.readFileSync(__dotsOrchClaimsFile, "utf8"));
+          if (ext && typeof ext === "object") {
+            if (Number.isFinite(ext.consumedAt) && ext.consumedAt > S.consumedAt) S.consumedAt = ext.consumedAt;
+            if (ext.claims && typeof ext.claims === "object") for (const k of Object.keys(ext.claims)) if (typeof ext.claims[k] === "string") S.claims[k] = ext.claims[k];
+            if (ext.draftClaims && typeof ext.draftClaims === "object") for (const k of Object.keys(ext.draftClaims)) if (ext.draftClaims[k]) S.draftClaims[k] = true;
+            try { __dotsOrchFs.unlinkSync(__dotsOrchClaimsFile); } catch {}
+          }
         }
       } catch {}
       if (st && typeof st === "object") {
@@ -92,13 +95,20 @@ try {
         if (nt && typeof nt === "object") for (const k of Object.keys(nt).slice(0, 400)) if (typeof nt[k] === "string") notes[k.slice(0, 120)] = nt[k].slice(0, 4000);
         S.notes = notes;
         try {
-          __dotsOrchFs.mkdirSync(__dotsOrchDir, { recursive: true });
-          const tmp = __dotsOrchStateFile + ".tmp-" + process.pid;
           const payload = JSON.stringify({ modes: S.modes, pending: S.pending, note: S.note, defaultNote: S.defaultNote, notes: S.notes, disabled: S.disabled, defaultMode: S.defaultMode, scope: S.scope, scopeMode: S.scopeMode, viewScopes: S.viewScopes, draftTransition: S.draftTransition || null, draftTransitions: S.draftTransitions, consumedAt: S.consumedAt });
-          __dotsOrchFs.writeFileSync(tmp, payload, { mode: 0o600 });
-          try { __dotsOrchFs.renameSync(tmp, __dotsOrchStateFile); } catch {
-            __dotsOrchFs.writeFileSync(__dotsOrchStateFile, payload, { mode: 0o600 });
-            try { __dotsOrchFs.unlinkSync(tmp); } catch {}
+          if (payload !== __dotsOrchLastPayload) {
+            __dotsOrchLastPayload = payload;
+            const tmp = __dotsOrchStateFile + ".tmp-" + process.pid;
+            __dotsOrchWriteChain = __dotsOrchWriteChain.then(async () => {
+              try {
+                if (!__dotsOrchDirReady) { await __dotsOrchFsp.mkdir(__dotsOrchDir, { recursive: true }); __dotsOrchDirReady = true; }
+                await __dotsOrchFsp.writeFile(tmp, payload, { mode: 0o600 });
+                try { await __dotsOrchFsp.rename(tmp, __dotsOrchStateFile); } catch {
+                  await __dotsOrchFsp.writeFile(__dotsOrchStateFile, payload, { mode: 0o600 });
+                  try { await __dotsOrchFsp.unlink(tmp); } catch {}
+                }
+              } catch {}
+            });
           }
         } catch {}
       }
@@ -109,9 +119,10 @@ try {
 
 /* damndots-scroll-controls-main-v1 */
 try {
-  const __dotsEl = require("electron"), __dotsFs = require("node:fs"), __dotsPath = require("node:path"), __dotsOs = require("node:os");
+  const __dotsEl = require("electron"), __dotsFs = require("node:fs"), __dotsFsp = __dotsFs.promises, __dotsPath = require("node:path"), __dotsOs = require("node:os");
   if (__dotsEl.ipcMain) {
-    __dotsEl.ipcMain.handle("damndots:scroll-controls", (event) => {
+    let __dotsScrollDirReady = false, __dotsScrollWriteChain = Promise.resolve();
+    __dotsEl.ipcMain.handle("damndots:scroll-controls", async (event) => {
       const url = String((event.senderFrame && event.senderFrame.url) || "");
       if (!url.startsWith("app://-/")) return null;
       const dir = __dotsPath.join(__dotsOs.homedir(), ".codex", "dots-local-bridge");
@@ -125,13 +136,19 @@ try {
       };
       const norm = (s) => { if (!s || typeof s.enabled !== "boolean") throw new Error("invalid"); const o = { enabled: s.enabled }; for (const n of Object.keys(DEFAULTS)) o[n] = n in s ? bind(n, s[n]) : Object.assign({}, DEFAULTS[n]); return o; };
       let value = norm({ enabled: true });
-      try { value = norm(JSON.parse(__dotsFs.readFileSync(__dotsPath.join(dir, "scroll-controls.json"), "utf8"))); } catch (e) {}
-      try {
-        __dotsFs.mkdirSync(dir, { recursive: true });
-        const file = __dotsPath.join(dir, "scroll-controls-status.json"), tmp = file + ".tmp-" + process.pid;
-        __dotsFs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, preferences: value, updatedAt: new Date().toISOString() }), { mode: 0o600 });
-        __dotsFs.renameSync(tmp, file);
-      } catch (e) {}
+      try { value = norm(JSON.parse(await __dotsFsp.readFile(__dotsPath.join(dir, "scroll-controls.json"), "utf8"))); } catch (e) {}
+      const statusPayload = JSON.stringify({ pid: process.pid, preferences: value, updatedAt: new Date().toISOString() });
+      __dotsScrollWriteChain = __dotsScrollWriteChain.then(async () => {
+        try {
+          if (!__dotsScrollDirReady) { await __dotsFsp.mkdir(dir, { recursive: true }); __dotsScrollDirReady = true; }
+          const file = __dotsPath.join(dir, "scroll-controls-status.json"), tmp = file + ".tmp-" + process.pid;
+          await __dotsFsp.writeFile(tmp, statusPayload, { mode: 0o600 });
+          try { await __dotsFsp.rename(tmp, file); } catch {
+            await __dotsFsp.writeFile(file, statusPayload, { mode: 0o600 });
+            try { await __dotsFsp.unlink(tmp); } catch {}
+          }
+        } catch (e) {}
+      });
       return value;
     });
   }

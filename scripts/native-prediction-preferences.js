@@ -1,9 +1,9 @@
 // Connect the owner dashboard to Codex's native composer-predictions-enabled setting.
 function damndotsConnectComposerPredictions(controller) {
- const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+ const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),os=require('node:os');
  const directory=process.env.DAMNDOTS_PREDICTION_TEST_DIR||path.join(os.homedir(),'.codex','dots-local-bridge');
  const preferenceFile=path.join(directory,'composer-predictions.json'),statusFile=path.join(directory,'composer-predictions-status.json');
- let closed=false,refreshing=false,lastRevision=null,remoteEnabled=null,lastConfigAt=0;
+ let closed=false,refreshing=false,lastRevision=null,remoteEnabled=null,lastConfigAt=0,lastPrefRaw=null,lastParsed=null,writeChain=Promise.resolve();
  let predictionModel=null,predictionEffort=null,predictionFast=false;
  const getConfig=controller.getConfig.bind(controller);
  controller.getConfig=async()=>{const config=await getConfig();return config?{...config,damndotsPredictionModel:predictionModel,damndotsPredictionFast:predictionFast,...predictionEffort?{prediction_reasoning_effort:predictionEffort}:{}}:config;};
@@ -14,7 +14,7 @@ function damndotsConnectComposerPredictions(controller) {
   if(closed||refreshing)return;refreshing=true;
   try{
    let requested=null,revision=null;
-   try{const value=JSON.parse(fs.readFileSync(preferenceFile,'utf8'));if(typeof value.enabled==='boolean'){requested=value.enabled;revision=value.revision;}const nextModel=typeof value.model==='string'&&value.model.trim()?value.model.trim():null,nextEffort=['none','minimal','low','medium','high','xhigh','max','ultra'].includes(value.effort)?value.effort:null,nextFast=value.fast===true;if(nextModel!==predictionModel||nextEffort!==predictionEffort||nextFast!==predictionFast){predictionModel=nextModel;predictionEffort=nextEffort;predictionFast=nextFast;controller.clear();}}catch{}
+   try{const raw=fs.readFileSync(preferenceFile,'utf8');const value=raw===lastPrefRaw&&lastParsed?lastParsed:(lastPrefRaw=raw,lastParsed=JSON.parse(raw));if(typeof value.enabled==='boolean'){requested=value.enabled;revision=value.revision;}const nextModel=typeof value.model==='string'&&value.model.trim()?value.model.trim():null,nextEffort=['none','minimal','low','medium','high','xhigh','max','ultra'].includes(value.effort)?value.effort:null,nextFast=value.fast===true;if(nextModel!==predictionModel||nextEffort!==predictionEffort||nextFast!==predictionFast){predictionModel=nextModel;predictionEffort=nextEffort;predictionFast=nextFast;controller.clear();}}catch{}
    if(requested!==null&&controller.settings.getEffective('composer-predictions-enabled')!==requested){
     await controller.settings.set('composer-predictions-enabled',requested);
    }
@@ -22,11 +22,12 @@ function damndotsConnectComposerPredictions(controller) {
     lastRevision=revision;lastConfigAt=Date.now();
     Promise.resolve(controller.getConfig()).then(config=>{remoteEnabled=typeof config?.is_enabled==='boolean'?config.is_enabled:null;}).catch(()=>{remoteEnabled=null;});
    }
-   if(!closed){const value={pid:process.pid,executable:process.execPath,enabled:controller.settings.getEffective('composer-predictions-enabled')===true,model:predictionModel,effort:predictionEffort,fast:predictionFast,remoteEnabled,updatedAt:new Date().toISOString()};
-    const temporary=statusFile+'.tmp-'+process.pid;fs.writeFileSync(temporary,JSON.stringify(value),{mode:0o600});fs.renameSync(temporary,statusFile);}
+   if(!closed){const payload=JSON.stringify({pid:process.pid,executable:process.execPath,enabled:controller.settings.getEffective('composer-predictions-enabled')===true,model:predictionModel,effort:predictionEffort,fast:predictionFast,remoteEnabled,updatedAt:new Date().toISOString()});
+    const temporary=statusFile+'.tmp-'+process.pid;
+    writeChain=writeChain.then(async()=>{try{await fsp.writeFile(temporary,payload,{mode:0o600});try{await fsp.rename(temporary,statusFile);}catch{await fsp.writeFile(statusFile,payload,{mode:0o600});try{await fsp.unlink(temporary);}catch{}}}catch{}});}
   }catch{/* A temporary settings/file lock must not break Codex. */}finally{refreshing=false;}
  }
- const timer=setInterval(()=>void tick(),2000);timer.unref();void tick();
+ const timer=setInterval(()=>void tick(),4000);timer.unref();void tick();
  return ()=>{closed=true;clearInterval(timer);};
 }
 // Codex 26.1103: thread/sample always uses the chat model. With a custom prediction model, sample the transcript through the local OpenCodex endpoint instead.

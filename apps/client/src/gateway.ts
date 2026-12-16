@@ -1,5 +1,5 @@
 import https from 'node:https';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import {gatewayCertificates} from './certificates.js';
@@ -18,6 +18,8 @@ export class NativeGateway {
   private seen=new Set<string>();
   private knownAccounts=new Map<string,NativeIdentity>();
   private lastAccountId:string|undefined;
+  private logCount=0;
+  private logChain:Promise<void>=Promise.resolve();
   constructor(readonly options:GatewayOptions){const u=new URL(options.server);if(u.username||u.password||(u.protocol!=='https:'&&!allowsPlainHttp(u.hostname)))throw new Error('Remote server requires HTTPS, a local SSH tunnel or a Tailscale address');}
   private async save(){await writeFile(join(this.options.dataDir,'client.json'),JSON.stringify(this.state,null,2),{mode:0o600});if(this.options.writeCodexProfile===false)return;const codexHome=(this.options.codexHome??join(this.options.dataDir,'codex-home'));await mkdir(codexHome,{recursive:true});await writeFile(join(codexHome,'auth.json'),JSON.stringify({auth_mode:'chatgpt',OPENAI_API_KEY:null,tokens:{...this.state!.tokens,account_id:'acct_local_orbit'},last_refresh:new Date().toISOString()}),{mode:0o600});
     const configFile=join(codexHome,'config.toml');let config='';try{config=await readFile(configFile,'utf8');}catch{}const port=this.options.port||8000;const lines=[`chatgpt_base_url = "https://localhost:${port}/backend-api"`,`openai_base_url = "https://localhost:${port}/backend-api/codex"`];config=config.replace(/^\s*(?:chatgpt_base_url|openai_base_url)\s*=.*\r?\n/gm,'');await writeFile(configFile,lines.join('\n')+'\n'+config,{mode:0o600});}
@@ -122,6 +124,6 @@ export class NativeGateway {
       const upstream=new WebSocket(target,{headers:{authorization:'Bearer '+await this.snapshotAccess(connectionState,connectionServer)}}),pending:{data:Buffer;binary:boolean}[]=[];ws.on('message',(data,binary)=>{if(upstream.readyState===WebSocket.OPEN)upstream.send(data,{binary});else if(pending.length<100)pending.push({data:Buffer.from(data as Buffer),binary});else ws.close(1008,'Request queue full');});upstream.on('open',()=>{for(const b of pending)upstream.send(b.data,{binary:b.binary});pending.length=0;});upstream.on('message',(data,binary)=>{if(ws.readyState===WebSocket.OPEN)ws.send(data,{binary});});upstream.on('error',()=>ws.close(1011,'Server unavailable'));upstream.on('close',()=>ws.close());ws.on('close',()=>upstream.close());})().catch(()=>ws.close(1011,'Client authentication failed'));});});
     await new Promise<void>((resolve,reject)=>{this.server!.once('error',reject);this.server!.listen(port,'127.0.0.1',()=>resolve());});return {port,certificate:tls.path,codexHome:(this.options.codexHome??join(this.options.dataDir,'codex-home'))};
   }
-  private log(message:string){if(!this.options.logFile)return;void appendFile(this.options.logFile,new Date().toISOString()+' '+message+'\n').catch(()=>{});}
+  private log(message:string){const f=this.options.logFile;if(!f)return;const check=this.logCount++%500===0;const line=new Date().toISOString()+' '+message+'\n';this.logChain=this.logChain.then(async()=>{if(check){try{if((await stat(f)).size>5*1024*1024)await rename(f,f+'.1');}catch{}}await appendFile(f,line);}).catch(()=>{});}
   async close(){for(const c of this.wsServer.clients)c.close();await new Promise<void>(resolve=>this.server?this.server.close(()=>resolve()):resolve());this.wsServer.close();}
 }

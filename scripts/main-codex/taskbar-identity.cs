@@ -47,38 +47,63 @@ public class DotsTaskbarIdentity {
   PropertyKey key=new PropertyKey(id); PropVariant value=PropVariant.Text(text);
   try { Marshal.ThrowExceptionForHR(store.SetValue(ref key,ref value)); } finally { PropVariantClear(ref value); }
  }
+ static readonly System.Collections.Generic.Dictionary<IntPtr,uint> Stamped=new System.Collections.Generic.Dictionary<IntPtr,uint>();
  static void Log(string message) {
   Console.WriteLine(message);
-  try { File.AppendAllText(Path.Combine(Root,"taskbar-identity.log"),DateTime.Now.ToString("s")+" "+message+Environment.NewLine); } catch {}
+  try {
+   string lf=Path.Combine(Root,"taskbar-identity.log");
+   if(File.Exists(lf) && new FileInfo(lf).Length>524288) {
+    string bak=lf+".1";
+    try { if(File.Exists(bak))File.Delete(bak); File.Move(lf,bak); } catch {}
+   }
+   File.AppendAllText(lf,DateTime.Now.ToString("s")+" "+message+Environment.NewLine);
+  } catch {}
  }
- static void Windows(bool apply) {
+ static bool Windows(bool apply) {
+  var targetPids=new System.Collections.Generic.HashSet<uint>();
+  foreach(Process process in Process.GetProcessesByName("ChatGPT")) {
+   try {
+    if(String.Equals(process.MainModule.FileName,Target,StringComparison.OrdinalIgnoreCase)) targetPids.Add((uint)process.Id);
+   } catch {} finally { process.Dispose(); }
+  }
+  if(targetPids.Count==0) { Stamped.Clear(); return false; }
+  var seen=new System.Collections.Generic.HashSet<IntPtr>();
   EnumWindows(delegate(IntPtr window,IntPtr param) {
    uint pid; GetWindowThreadProcessId(window,out pid);
+   if(!targetPids.Contains(pid))return true;
    if(!IsWindowVisible(window) || GetWindow(window,4)!=IntPtr.Zero)return true;
+   seen.Add(window);
+   uint prevPid;
+   if(apply && Stamped.TryGetValue(window,out prevPid) && prevPid==pid)return true;
    try {
-    using(Process process=Process.GetProcessById((int)pid)) {
-     if(process.ProcessName!="ChatGPT")return true;
-     if(!String.Equals(process.MainModule.FileName,Target,StringComparison.OrdinalIgnoreCase))return true;
-    }
     Guid guid=StoreId; PropertyStore store;
     Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(window,ref guid,out store));
     try {
      string previous=Read(store,5);
      if(!apply) Console.WriteLine("window="+window+" pid="+pid+" appId=["+previous+"] icon=["+Read(store,3)+"] relaunch=["+Read(store,2)+"]");
-     else if(previous!=AppId) {
-      // Set relaunch metadata before the ID so the shell receives the complete identity at refresh.
-      Set(store,2,"\""+Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe")+"\" shell:AppsFolder\\"+AppId);
-      Set(store,3,Path.Combine(Root,"codex.ico")+",0");
-      Set(store,4,"ChatGPT");
-      Set(store,5,AppId);
-      string actual=Read(store,5);
-      if(actual!=AppId)throw new Exception("Window identity verification failed");
-      Log("window="+window+" pid="+pid+" previous=["+previous+"] appId=["+actual+"]");
+     else {
+      if(previous!=AppId) {
+       // Set relaunch metadata before the ID so the shell receives the complete identity at refresh.
+       Set(store,2,"\""+Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe")+"\" shell:AppsFolder\\"+AppId);
+       Set(store,3,Path.Combine(Root,"codex.ico")+",0");
+       Set(store,4,"ChatGPT");
+       Set(store,5,AppId);
+       string actual=Read(store,5);
+       if(actual!=AppId)throw new Exception("Window identity verification failed");
+       Log("window="+window+" pid="+pid+" previous=["+previous+"] appId=["+actual+"]");
+      }
+      Stamped[window]=pid;
      }
     } finally { Marshal.ReleaseComObject(store); }
    } catch(Exception ex) { if(apply) Log("window="+window+" error="+ex.Message); }
    return true;
   },IntPtr.Zero);
+  if(apply && Stamped.Count>seen.Count) {
+   var drop=new System.Collections.Generic.List<IntPtr>();
+   foreach(var kv in Stamped) if(!seen.Contains(kv.Key)) drop.Add(kv.Key);
+   foreach(var h in drop) Stamped.Remove(h);
+  }
+  return Stamped.Count>0;
  }
  [STAThread]
  public static int Main(string[] args) {
@@ -91,7 +116,7 @@ public class DotsTaskbarIdentity {
      if(!created)return 0;
      try {
       while(File.Exists(Alive) && DateTime.UtcNow-File.GetLastWriteTimeUtc(Alive)<TimeSpan.FromSeconds(20)) {
-       Windows(true); Thread.Sleep(1500);
+       bool stamped=Windows(true); Thread.Sleep(stamped?5000:2500);
       }
      } finally {mutex.ReleaseMutex();}
     }

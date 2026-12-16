@@ -1,7 +1,7 @@
 {
   "name": "damndots",
   "private": true,
-  "version": "0.3.80",
+  "version": "0.3.81",
   "type": "module",
   "workspaces": [
     "apps/*",
@@ -30,5 +30,5 @@
     "@types/node": "^24.7.0"
   },
   "license": "MIT",
-  "releaseTag": "v0.3.80"
+  "releaseTag": "v0.3.81"
 }

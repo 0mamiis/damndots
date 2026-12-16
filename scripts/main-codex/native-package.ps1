@@ -74,10 +74,22 @@ if(Test-Path $iconPng){
 $taskbarProcess=$null
 if(-not $CheckOnly){$taskbarProcess=Start-Process -FilePath $taskbarExe -ArgumentList 'watch' -WindowStyle Hidden -PassThru}
 try{
+  $lastEnvWrite=[datetime]::MinValue
+  $environmentHash=$null
+  $package=$iconPackage
+  $lastPkgCheck=if($package){Get-Date}else{[datetime]::MinValue}
   do{
-   $inputState=Get-Content -LiteralPath $EnvironmentFile -Raw|ConvertFrom-Json
-   $environmentHash=(Get-FileHash -LiteralPath $EnvironmentFile -Algorithm SHA256).Hash
-   $package=Get-AppxPackage -Name OpenAI.Codex|Select-Object -First 1
+   $envItem=Get-Item -LiteralPath $EnvironmentFile -ErrorAction Stop
+   $envChanged=($envItem.LastWriteTimeUtc -ne $lastEnvWrite) -or ($null -eq $environmentHash)
+   if($envChanged){
+    $inputState=Get-Content -LiteralPath $EnvironmentFile -Raw|ConvertFrom-Json
+    $environmentHash=(Get-FileHash -LiteralPath $EnvironmentFile -Algorithm SHA256).Hash
+    $lastEnvWrite=$envItem.LastWriteTimeUtc
+   }
+   if($null -eq $package -or $envChanged -or ((Get-Date)-$lastPkgCheck).TotalSeconds -ge 60){
+    $package=Get-AppxPackage -Name OpenAI.Codex|Select-Object -First 1
+    $lastPkgCheck=Get-Date
+   }
   if(-not $package){throw 'Kurulu Codex paketi bulunamadi.'}
    if($enabled -ne $package.PackageFullName -or $enabledEnvironment -ne $environmentHash){
    if($enabled){[void]$settings.Disable($enabled)}
@@ -91,7 +103,7 @@ try{
    Write-Output ('Orijinal Codex acilisi Dots proxy ayarlariyla hazir: '+$enabled)
   }
   if($CheckOnly){break}
-  Start-Sleep -Seconds 2
+  Start-Sleep -Seconds 4
  }while((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and -not(Test-Path -LiteralPath $stopFile))
 }finally{
  if($taskbarProcess -and -not $taskbarProcess.HasExited){Stop-Process -Id $taskbarProcess.Id -ErrorAction SilentlyContinue}
