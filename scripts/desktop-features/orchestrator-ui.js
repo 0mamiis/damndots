@@ -392,7 +392,8 @@ function codexOrchestratorBind(clientThreadId, threadId) {
   }
 }
 // Codex 26.1029+ builds turns in the main process: mirror the selection there and pick up chat claims made by it.
-function codexOrchestratorSync() {
+var __codexOrchLastSyncSig = null, __codexOrchLastSyncAt = 0;
+function codexOrchestratorSync(force) {
   try {
     var bridge = window.electronBridge;
     if (!bridge || typeof bridge.syncOrchestrator !== 'function') return;
@@ -418,6 +419,7 @@ function codexOrchestratorSync() {
     if (curScope && !Object.prototype.hasOwnProperty.call(activeScopes, curScope) && (Object.prototype.hasOwnProperty.call(modesMap, curScope) || String(curScope).indexOf('draft:') === 0)) {
       activeScopes[curScope] = codexOrchestratorMode(curScope) || 'off';
     }
+    var defaultNote = typeof codexOrchestratorDefaultModelNote === 'function' ? codexOrchestratorDefaultModelNote() : '';
     var notesMap = (function () {
       var out = {}, seen = {}, ks = [];
       function addKey(k) { if (k && !seen[k]) { seen[k] = true; ks.push(k); } }
@@ -432,13 +434,18 @@ function codexOrchestratorSync() {
             if (lk && lk.indexOf(pref) === 0) addKey(lk.slice(pref.length));
           }
         }
-        ks.forEach(function (k) { try { var n = codexOrchestratorModelNote(k); out[k] = n ? n : ''; } catch (e) {} });
+        ks.forEach(function (k) { try { var n = codexOrchestratorModelNote(k); if (n || defaultNote || k === 'draft:new') out[k] = n ? n : ''; } catch (e) {} });
       } catch (e) {}
       return out;
     })();
-    var defaultNote = typeof codexOrchestratorDefaultModelNote === 'function' ? codexOrchestratorDefaultModelNote() : '';
     var isFocused = typeof document !== 'undefined' && typeof document.hasFocus === 'function' ? !!document.hasFocus() : true;
-    bridge.syncOrchestrator({ disabled: codexOrchestratorDisabledList(), modes: modesMap, pending: codexOrchestratorReadPending(), notes: notesMap, defaultNote: defaultNote, note: codexOrchestratorModelNote(curScope), defaultMode: defaults && typeof defaults.mode === 'string' ? defaults.mode : null, scope: curScope, scopeMode: curScope ? (codexOrchestratorMode(curScope) || 'off') : null, scopes: activeScopes, focused: isFocused }).then(function (r) {
+    var payload = { disabled: codexOrchestratorDisabledList(), modes: modesMap, pending: codexOrchestratorReadPending(), notes: notesMap, defaultNote: defaultNote, note: codexOrchestratorModelNote(curScope), defaultMode: defaults && typeof defaults.mode === 'string' ? defaults.mode : null, scope: curScope, scopeMode: curScope ? (codexOrchestratorMode(curScope) || 'off') : null, scopes: activeScopes, focused: isFocused };
+    var now = Date.now(), sig = null;
+    try { sig = JSON.stringify(payload); } catch (e) {}
+    if (!force && sig && sig === __codexOrchLastSyncSig && now - __codexOrchLastSyncAt < 10000) return;
+    __codexOrchLastSyncSig = sig;
+    __codexOrchLastSyncAt = now;
+    bridge.syncOrchestrator(payload).then(function (r) {
       if (!r || typeof r !== 'object') return;
       var changed = false, modes = codexOrchestratorReadModes();
       if (r.claims) Object.keys(r.claims).forEach(function (k) {
@@ -588,7 +595,7 @@ function codexOrchestratorEnsureNative(R){
   function pick(o){var k=M.findIndex(function(x){return x[0]===o.id});if(k>=0)codexOrchestratorSet(k,scopeId)}
   function keyboard(e){var idx=codexOrchestratorGet(scopeId),to=e.key==="ArrowRight"?idx+1:e.key==="ArrowLeft"?idx-1:e.key==="Home"?0:e.key==="End"?M.length-1:null;if(to===null)return;e.preventDefault();e.stopPropagation();var k=Math.max(0,Math.min(M.length-1,to));if(ref.current){var nativeRoot=ref.current.querySelector('[data-model-picker-power-slider]');if(nativeRoot)nativeRoot.dispatchEvent(new WheelEvent("wheel",{deltaY:k>idx?-120:120,bubbles:true,cancelable:true}));} }
   var baseCol=(i>1&&i===M.length-1?M[i-1][3]:m[3]);
-  return h('div',{ref:ref,'data-codex-orchestrator-header':'','data-codex-native-orch-slider':'',style:{'--color-chart-blue':m[3],'--color-chart-purple':m[3],'--color-accent':baseCol,'--blue-400':baseCol,'--purple-800':'color-mix(in srgb, '+m[3]+' 80%, black)','--color-persistent-solid':'color-mix(in srgb, '+m[3]+' 72%, white)'},onKeyDown:keyboard},
+  return h('div',{ref:ref,'data-codex-orchestrator-header':'','data-codex-native-orch-slider':'',style:{'--color-chart-blue':m[3],'--color-chart-purple':m[3],'--color-accent':baseCol,'--blue-400':baseCol,'--blue-600':'color-mix(in srgb, '+baseCol+' 85%, black)','--blue-100':'color-mix(in srgb, '+baseCol+' 72%, white)','--purple-800':'color-mix(in srgb, '+m[3]+' 80%, black)','--color-persistent-solid':'color-mix(in srgb, '+m[3]+' 72%, white)'},onKeyDown:keyboard},
    h('div',{style:{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:40,padding:'2px 4px',textAlign:'center'}},
     h('div',{style:{fontSize:14,lineHeight:'20px',fontWeight:500,color:codexOrchLight(m[3])}},m[1]),
     h('div',{style:{fontSize:12,lineHeight:'16px',opacity:.5,whiteSpace:'nowrap'}},m[2])),
@@ -824,15 +831,16 @@ function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
  if(typeof document==='undefined'||document.getElementById('damndots-model-picker-accent-css'))return;
  var st=document.createElement('style');
  st.id='damndots-model-picker-accent-css';
- st.textContent="[class*=\"Menu-\"]:not(:has([data-codex-native-orch-slider])) [class*=\"Range-\"]{background-color:var(--codex-base-accent,var(--codex-theme-accent-color,var(--blue-400))) !important;}[class*=\"Menu-\"]:not(:has([data-codex-native-orch-slider])) [class*=\"ViewToggleEffortLabel-\"][data-accent=\"true\"]{color:light-dark(color-mix(in srgb,var(--codex-base-accent,var(--codex-theme-accent-color,var(--blue-600))) 85%,black),color-mix(in srgb,var(--codex-base-accent,var(--codex-theme-accent-color,var(--blue-100))) 72%,white)) !important;}";
+ st.textContent="[class*=\"Menu-\"]{--blue-400:var(--codex-base-accent,#0285ff);--blue-600:color-mix(in srgb,var(--codex-base-accent,#004f99) 85%,black);--blue-100:color-mix(in srgb,var(--codex-base-accent,#99ceff) 72%,white);--color-chart-blue:var(--codex-base-accent,#0285ff);--color-accent:var(--codex-base-accent,#0285ff);}";
  (document.head||document.documentElement).appendChild(st);
 })();
 /* damndots wheel control: scrolling over a picker changes thinking level, model, orchestrator mode or Fast. Each action has its own modifier key and the part of the picker (model name, thinking level, mode) it reacts to; see scripts/scroll-controls-settings.cjs */
 (function(){
  if(window.__codexWheelInstalled)return;window.__codexWheelInstalled=1;
  window.__codexScrollControls={enabled:true,thinking:{on:true,key:'none',zone:'any'},model:{on:true,key:'shift',zone:'any'},mode:{on:true,key:'ctrl',zone:'any'},fast:{on:true,key:'alt',zone:'any'}};
- function loadControls(){try{var b=window.electronBridge&&window.electronBridge.getScrollControls;if(typeof b!=='function')return;Promise.resolve(b()).then(function(v){if(v&&typeof v==='object'){window.__codexScrollControls=v;window.dispatchEvent(new Event('codex-orchestrator-change'))}}).catch(function(){})}catch(e){}}
- loadControls();setInterval(function(){if(document.visibilityState!=='hidden')loadControls()},3000);
+ var lastControlsJson=null;
+ function loadControls(){try{var b=window.electronBridge&&window.electronBridge.getScrollControls;if(typeof b!=='function')return;Promise.resolve(b()).then(function(v){if(v&&typeof v==='object'){var nextJson=null;try{nextJson=JSON.stringify(v)}catch(e){}window.__codexScrollControls=v;if(!nextJson||nextJson!==lastControlsJson){lastControlsJson=nextJson;window.dispatchEvent(new Event('codex-orchestrator-change'))}}}).catch(function(){})}catch(e){}}
+ loadControls();setInterval(function(){if(document.visibilityState!=='hidden')loadControls()},5000);window.addEventListener('focus',loadControls);
  function pickInst(btn,which){
   if(btn&&btn.__codexInst)return btn.__codexInst;
   try{var set=window.__codexInstList;if(set){var found=null;set.forEach(function(it){if(it&&it.tk&&it.tk.current===btn)found=it});if(found){btn.__codexInst=found;return found}}}catch(e){}

@@ -148,14 +148,14 @@ export async function buildServer(options:{config?:ServerConfig;store?:RecordSto
     admin.get('/connections',async()=>connections.status());
     admin.get('/connections/setup',async()=>({items:computerSetup.status()}));
     admin.post('/connections/setup',async req=>computerSetup.queue(z.object({kind:z.enum(['debian','custom']),distribution:z.string().max(60),imagePath:z.string().max(3000).optional(),sha256:z.string().max(64).optional()}).parse(req.body)));
-    admin.post('/connections/setup-next',async()=>computerSetup.next());
+    admin.post('/connections/setup-next',{logLevel:'warn'},async()=>computerSetup.next());
     admin.post('/connections/setup/:id',async req=>computerSetup.finish(idOf(req),z.object({status:z.enum(['completed','failed']),error:z.string().max(2000).nullable()}).parse(req.body)));
     admin.post('/connections',async req=>connections.create(z.object({name:z.string().trim().min(1).max(120),serverUrl:z.string().max(2000),adminKey:z.string().min(1).max(4096)}).parse(req.body)));
     admin.patch('/connections/:id',async req=>connections.update(idOf(req),z.object({name:z.string().trim().min(1).max(120).optional(),adminKey:z.string().min(1).max(4096).optional(),options:z.object({nativeEnabled:z.boolean().optional(),workerEnabled:z.boolean().optional(),linuxEnabled:z.boolean().optional(),gatewayPort:z.number().int().optional(),workerRoots:z.array(z.string().max(2000)).max(32).optional(),computerMode:z.enum(['pc','linux','host']).optional(),hostComputerId:z.string().max(100).nullable().optional()}).optional()}).parse(req.body)));
     admin.delete('/connections/:id',async req=>connections.remove(idOf(req)));
     admin.post('/connections/:id/test',async req=>connections.test(idOf(req)));
     admin.post('/connections/:id/activate',async req=>connections.activate(idOf(req)));
-    admin.get('/connections/runtime-plan',async()=>connections.plan());
+    admin.get('/connections/runtime-plan',{logLevel:'warn'},async()=>connections.plan());
     admin.get('/connections/active-session',async()=>connections.activeSession());
     admin.get('/connections/local-dots',async()=>connections.localDots());
     admin.get('/connections/:id/computers',async req=>connections.computers(idOf(req)));
@@ -164,7 +164,7 @@ export async function buildServer(options:{config?:ServerConfig;store?:RecordSto
     admin.get('/network',async()=>network.status());
     admin.post('/network/tailscale',async req=>network.setExposed(z.object({enabled:z.boolean()}).parse(req.body).enabled));
     admin.post('/connections/bootstrap',async req=>{connections.bootstrap(req.body as any);return {ok:true};});
-    admin.post('/connections/heartbeat',async req=>connections.heartbeat(z.object({profileId:z.string(),revision:z.string(),nativeReady:z.boolean(),workerReady:z.boolean(),linuxReady:z.boolean(),error:z.string().nullable()}).parse(req.body)));
+    admin.post('/connections/heartbeat',{logLevel:'warn'},async req=>connections.heartbeat(z.object({profileId:z.string(),revision:z.string(),nativeReady:z.boolean(),workerReady:z.boolean(),linuxReady:z.boolean(),error:z.string().nullable()}).parse(req.body)));
     admin.patch('/settings',async req=>{const patch=z.object({appServerUrl:z.string().url().optional(),model:z.string().nullable().optional(),reasoningEffort:z.string().optional(),serviceTier:z.string().nullable().optional(),activeProviderId:z.string().nullable().optional(),maxParallelTasks:z.number().int().min(1).max(32).optional(),proactiveEnabled:z.boolean().optional(),autoApproveExecution:z.boolean().optional(),defaultComputerId:z.string().nullable().optional()}).parse(req.body);if(patch.activeProviderId)providers.get(patch.activeProviderId);if(patch.defaultComputerId)workers.get(patch.defaultComputerId);const next:any={...settings(),...patch};next.serviceTier=tierFor(next.model,next.serviceTier,!!patch.serviceTier);store.put('settings',next);if(patch.autoApproveExecution!==undefined)runtime.applyExecutionApprovalSetting();external.publish('settings.updated',{});return next;});
     admin.get('/providers',async()=>({items:await providers.listFresh(),activeProviderId:providers.activeId()}));
     admin.post('/providers',async req=>providers.create(providerBody.parse(req.body)));
@@ -238,7 +238,7 @@ export async function buildServer(options:{config?:ServerConfig;store?:RecordSto
     worker.post('/describe',async req=>{const p=z.object({roots:z.array(z.string()).min(1).max(32),capabilities:z.array(z.enum(['codex','browser','filesystem','desktop'])).max(4)}).parse(req.body);const c=workers.get((req as any).computerId);store.put('computers',{...c,...p,lastSeenAt:new Date().toISOString(),state:'online'});return {ok:true};});
     worker.get('/status',async req=>workers.get((req as any).computerId));
     worker.all('/model/:endpoint',async(req,reply)=>{const p=(req.params as any).endpoint;if(p==='responses'&&!workers.executingCodex((req as any).computerId))return reply.code(403).send({error:'An active assigned Codex job is required for inference'});return modelProxy(req,reply,providers,p);});
-    worker.post('/heartbeat',async req=>{const body=z.object({activeJobIds:z.array(z.string()).optional()}).parse(req.body||{});workers.heartbeat((req as any).computerId,body.activeJobIds);return {ok:true,activeJobs:workers.active((req as any).computerId)};});
+    worker.post('/heartbeat',{logLevel:'warn'},async req=>{const body=z.object({activeJobIds:z.array(z.string()).optional()}).parse(req.body||{});workers.heartbeat((req as any).computerId,body.activeJobIds);return {ok:true,activeJobs:workers.active((req as any).computerId)};});
     worker.get('/jobs/next',async(req,reply)=>workers.next((req as any).computerId)||reply.code(204).send());
     worker.post('/jobs/:id/events',async req=>workers.event((req as any).computerId,idOf(req),z.object({type:z.string(),data:z.unknown()}).parse(req.body)));
     worker.post('/jobs/:id/result',async req=>{const b=z.object({result:z.unknown().optional(),error:z.string().optional()}).parse(req.body);let result:any=b.result;
