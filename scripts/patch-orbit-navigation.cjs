@@ -13,14 +13,14 @@ const file=path.join(root,'resources/app.asar'),archive=fs.readFileSync(file),ol
 function patch(entryPath,fn){let entry=meta;for(const part of entryPath.split('/'))entry=entry.files[part];const prev=changed.findIndex(x=>x.entryPath===entryPath),source=prev>=0?changed[prev].bytes.toString():body.subarray(+entry.offset,+entry.offset+entry.size).toString();const result=fn(source);cp.execFileSync(process.execPath,['--input-type=module','--check'],{input:result});const bytes=Buffer.from(result);entry.size=bytes.length;entry.integrity.hash=hash(bytes);entry.integrity.blocks=[];for(let i=0;i<bytes.length;i+=entry.integrity.blockSize)entry.integrity.blocks.push(hash(bytes.subarray(i,i+entry.integrity.blockSize)));if(prev>=0)changed[prev].bytes=bytes;else changed.push({entryPath,entry,bytes});let off=body.length;for(const x of changed){x.entry.offset=String(off);off+=x.bytes.length;}}
 function once(s,a,b,label){if(s.split(a).length!==2)throw Error('Unsupported Codex '+label);return s.replace(a,()=>b);}
 // Codex 26.1201 has a second bundle with both needles; the Orbit renderer is the one holding the destination eligibility check.
-const initial=(()=>{const all=locate(meta,body,{prefix:'app-initial-',needles:['tbo_available','orbit-navigation'],label:'orbit renderer',all:true});if(all.length===1)return all[0];const read=n=>{let e=meta.files.webview.files.assets;for(const part of n.split('/'))e=e.files[part];return body.subarray(+e.offset,+e.offset+e.size).toString();};let hit=all.filter(n=>read(n).includes('"builtin:automations"!==e.id'));if(hit.length!==1)hit=all.filter(n=>read(n).includes('tbo_config?.tbo_available'));if(hit.length!==1)throw Error('Unsupported Codex orbit renderer bundle is ambiguous ('+hit.length+')');return hit[0];})(),primary=locate(meta,body,{prefix:'app-primary-',needles:['destinationId:"builtin:orbit"','railIcons:'],label:'orbit rail'});
+const initial=(()=>{const all=locate(meta,body,{prefix:'app-initial-',needles:['tbo_available','orbit-navigation'],label:'orbit renderer',all:true});if(all.length===1)return all[0];const read=n=>{let e=meta.files.webview.files.assets;for(const part of n.split('/'))e=e.files[part];return body.subarray(+e.offset,+e.offset+e.size).toString();};let hit=all.filter(n=>read(n).includes('"builtin:automations"!==e.id'));if(hit.length!==1)hit=all.filter(n=>read(n).includes('tbo_config?.tbo_available'));if(hit.length!==1)throw Error('Unsupported Codex orbit renderer bundle is ambiguous ('+hit.length+')');return hit[0];})(),primary=(()=>{try{return locate(meta,body,{prefix:'app-primary-',needles:['destinationId:"builtin:orbit"','railIcons:'],label:'orbit rail'});}catch{return locate(meta,body,{needles:['sidebarElectron.automationsMarkAllRead','visibleByDefault:'],label:'orbit rail'});}})();
 const rspack=src=>src.includes('export const __webpack_modules__');
 patch('webview/assets/'+initial,s=>{
  if(rspack(s)){
   // Codex 26.1029 (Rspack bundles): same capability chain, different expression layout.
   if(!s.includes('/* damndots-orbit-profile-v6 */')){
    const cap=/isCapable:"success"===[\w$]+&&[\w$]+\?\.accounts\[[\w$]+\]\?\.account\.tbo_config\?\.tbo_available===!0/g;
-   const capNew=/(tbo_config\?\.tbo_available[\s\S]{1,400}?return\{isLoading:[\w$]+\.isPending,isError:[\w$]+\.isError,)isCapable:[\w$]+\.isSuccess&&!0===[\w$]+,retainNavigation:\([\w$]+\|\|[\w$]+\)&&!0===[\w$]+/g;
+  const capNew=/(tbo_config\?\.tbo_available[\s\S]{1,800}?return\{isLoading:[\w$]+\.isPending,isError:[\w$]+\.isError,)isCapable:[\w$]+\.isSuccess&&!0===[\w$]+,retainNavigation:\([\w$]+\|\|[\w$]+\)&&!0===[\w$]+/g;
    if([...s.matchAll(cap)].length===1)s=s.replace(cap,()=>'isCapable:!0/* damndots-orbit-profile-v6 */');
    else if([...s.matchAll(capNew)].length===1)s=s.replace(capNew,(_m,pre)=>pre+'isCapable:!0/* damndots-orbit-profile-v6 */,retainNavigation:!0/* damndots-orbit-navigation-v4 */');
    else throw Error('Unsupported Orbit profile capability');
@@ -72,6 +72,7 @@ patch('webview/assets/'+primary,s=>{
  const re=/t=e\.id===([\w$]+(?:\.[\w$]+)*\.cme)\?e\.visibleByDefault:/g;
  if([...s.matchAll(re)].length!==1){
   if(s.includes('orbit:{path:')&&s.includes('destinationId:"builtin:orbit"}'))return s+'\n/* damndots-orbit-rail-v4 */';
+ if(/e\.id!==[\w$]+\.[\w$]+\.automations&&[\w$]+\.includes\(e\.id\)/.test(s))return s+'\n/* damndots-orbit-rail-v4 */';
   throw Error('Unsupported orbit destination visibility');
  }
  s=s.replace(re,(m,cme)=>'t=e.id==='+String.fromCharCode(34)+'builtin:orbit'+String.fromCharCode(34)+'?!0:e.id==='+cme+'?e.visibleByDefault:');

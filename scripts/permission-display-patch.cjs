@@ -52,19 +52,19 @@ function legacyCustom(source){
 function rspackDialogs(source){
  let done=0;
  // Find the call by its head, then take the whole argument list by balancing parentheses.
- const head=/\(0,([\w$]+)\.qf\)\(([\w$]+),([\w$]+)\.O,\{canContinue:[^,]+,onClose:/g;let hm;const spans=[];
+ const head=/(?:\(0,([\w$]+)\.qf\)|([\w$]+)\.q)\(([\w$]+),([\w$]+)\.O,\{canContinue:[^,]+,onClose:/g;let hm;const spans=[];
  while((hm=head.exec(source))){
-  const open=source.indexOf('(',hm.index+hm[0].indexOf(').qf)')+5);let d=0,i=open;
+  const open=source.indexOf('(',hm.index+(hm[0].includes('.qf)')?hm[0].indexOf(').qf)')+5:hm[0].indexOf('.q(')+2));let d=0,i=open;
   for(;i<source.length;i++){const c=source[i];if(c==='(')d++;else if(c===')'){d--;if(!d)break;}}
   const call=source.slice(hm.index,i+1);const go=call.match(/onContinueWithFullAccess:([\w$]+),/);
   if(go&&call.includes('onContinueWithFallback:'))spans.push([hm.index,i+1,go[1]]);
  }
  for(const [st,en,go] of spans.reverse()){done++;source=source.slice(0,st)+'(window.__damndotsHideDialogs===true?'+go+'():'+source.slice(st,en)+')'+source.slice(en);}
  // Full-access confirm: (0,X.qf)(host,Cmp,{conversationId:C,onConfirm:HANDLER}); take the whole call by balancing parentheses.
- {const h2=/\(0,([\w$]+)\.qf\)\(([\w$]+),([\w$]+(?:\.[\w$]+)?),\{conversationId:([\w$]+),onConfirm:/g;let m2;const sp=[];
+ {const h2=/(?:\(0,([\w$]+)\.qf\)|([\w$]+)\.q)\(([\w$]+),([\w$]+(?:\.[\w$]+)?),\{conversationId:([\w$]+),onConfirm:/g;let m2;const sp=[];
   while((m2=h2.exec(source))){
    if(source.slice(Math.max(0,m2.index-40),m2.index).includes('__damndotsHideDialogs===true?'))continue;
-   const op=source.indexOf('(',m2.index+m2[0].indexOf(').qf)')+5);let dd=0,j=op;
+   const op=source.indexOf('(',m2.index+(m2[0].includes('.qf)')?m2[0].indexOf(').qf)')+5:m2[0].indexOf('.q(')+2));let dd=0,j=op;
    for(;j<source.length;j++){const c=source[j];if(c==='(')dd++;else if(c===')'){dd--;if(!dd)break;}}
    const call=source.slice(m2.index,j+1),hs=m2[0].length;
    let body=call.slice(hs,call.length-2);// handler text before closing }) 

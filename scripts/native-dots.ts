@@ -12,6 +12,8 @@ import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 // @ts-ignore Bundled JavaScript desktop compatibility manager.
 import {ensureFeatures,provisionFeatureBridge} from './desktop-feature-manager.mjs';
+// @ts-ignore Persistent catalog guard across OpenCodex syncs.
+import {watchPersistentCatalog} from './ensure-persistent-catalog.mjs';
 const root=resolve(import.meta.dirname,'..'),stack=resolve(process.env.DOTS_STACK_DIR||join(root,'.data/local-stack'));
 const data=join(stack,'native'),main=process.env.DOTS_MAIN_CODEX_HOME||join(homedir(),'.codex');
 if(existsSync(join(data,'disabled')))process.exit(0);
@@ -68,10 +70,11 @@ else{
  featureWatch.unref();
 }
 const helper=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',join(root,'scripts/main-codex/native-package.ps1'),'-EnvironmentFile',join(data,'environment.json'),'-ParentPid',String(process.pid),...check?['-CheckOnly']:[]],{windowsHide:true,stdio:'inherit',env:{...process.env,PSModulePath:undefined}});
+const stopPersistentWatch=watchPersistentCatalog();
 let closing=false;
 async function close(){
  if(closing)return;closing=true;
- clearInterval(targetWatch);
+ clearInterval(targetWatch);stopPersistentWatch();
  if(featureBridge&&featureBridge.exitCode===null)featureBridge.kill();
  clearInterval(featureTimer);await rm(featureHeartbeat,{force:true});
  if(helper.exitCode===null){

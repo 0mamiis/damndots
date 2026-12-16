@@ -6,7 +6,7 @@ import {gatewayCertificates} from './certificates.js';
 import {allowsPlainHttp} from '@dots/contracts/network';
 import {readNativeIdentity,nativeIdentityRoute,messagingIdentityRoute,projectNativeIdentity,projectMessagingIdentity} from './native-identity.js';
 import {inspectRequest,requestTarget,guardMode,fingerprint} from './request-guard.js';
-import {isDotsRoute,isLocalFirstRoute,isStatsigRoute,isAccountCheckRoute,isWhamAccountCheckRoute,isComposerPredictionConfigRoute,mergeStatsig,enableDotsAccount,enableDotsWhamAccounts} from './native-upstream.js';
+import {isDotsRoute,isLocalFirstRoute,isStatsigRoute,isAccountCheckRoute,isWhamAccountCheckRoute,isAccountSettingsRoute,isUserSettingsRoute,isComposerPredictionConfigRoute,mergeStatsig,enableDotsAccount,enableDotsWhamAccounts,enableWindowsComputerUse,enablePersistentReasoningVisibility} from './native-upstream.js';
 interface Tokens {access_token:string;id_token:string;refresh_token:string;}
 export interface ClientState {clientId:string;server:string;tokens:Tokens;}
 export interface GatewayOptions {server:string;enrollment?:string;dataDir:string;codexHome?:string;port?:number;appServerPort?:number;writeCodexProfile?:boolean;identityHome?:string;upstream?:string;logFile?:string;trace?:boolean;}
@@ -47,7 +47,7 @@ export class NativeGateway {
       const payload=['GET','HEAD'].includes(req.method||'GET')?undefined:Buffer.concat(buffers),appAuthorization=req.headers.authorization;
       const base=new Headers();for(const [key,value] of Object.entries(req.headers))if(value!==undefined&&!['host','connection','content-length','cookie','authorization','proxy-authorization','accept-encoding'].includes(key))base.set(key,Array.isArray(value)?value.join(','):value);
       const toDots=async()=>{const headers=new Headers(base);headers.set('authorization','Bearer '+await this.snapshotAccess(connectionState,connectionServer));headers.set('x-dots-client-capabilities','browser-viewer-v1');return fetch(url,{method:req.method,headers,body:payload,redirect:'error'});};
-      const toReal=()=>{const headers=new Headers(base);if(appAuthorization)headers.set('authorization',appAuthorization);return fetch(new URL(url.pathname+url.search,this.options.upstream),{method:req.method,headers,body:payload,redirect:'manual'});};
+      const toReal=(stripCache=false)=>{const headers=new Headers(base);if(stripCache)headers.delete('x-codex-statsig-cache-v1');if(appAuthorization)headers.set('authorization',appAuthorization);return fetch(new URL(url.pathname+url.search,this.options.upstream),{method:req.method,headers,body:payload,redirect:'manual'});};
       const headersOf=(response:Response)=>{const out:Record<string,string>={};response.headers.forEach((v,k)=>{if(!['content-length','transfer-encoding','content-encoding','connection','set-cookie'].includes(k))out[k]=v;});return out;};
       const sendJson=(response:Response,body:unknown)=>{res.writeHead(response.status,headersOf(response));res.end(JSON.stringify(body));};
       const localDownload=(body:any)=>{const download=new URL(body.download_url);body.download_url=`https://localhost:${port}${download.pathname}${download.search}`;return body;};
@@ -55,7 +55,8 @@ export class NativeGateway {
       let response:Response;const real=!!this.options.upstream&&url.pathname.startsWith('/backend-api/')&&!isDotsRoute(url.pathname)&&!isComposerPredictionConfigRoute(req.method,url.pathname);
       if(real&&isStatsigRoute(req.method,url.pathname)){
         // The real account keeps its own feature flags; Dots adds the few flags its screens need.
-        const [realResponse,localResponse]=await Promise.allSettled([toReal(),toDots()]);
+        // Strip Codex's delta cache hint so upstream returns a full djb2 payload that can merge with local flags.
+        const [realResponse,localResponse]=await Promise.allSettled([toReal(true),toDots()]);
         if(realResponse.status==='fulfilled'&&realResponse.value.ok&&localResponse.status==='fulfilled'&&localResponse.value.ok){
           const merged=mergeStatsig(await realResponse.value.clone().json().catch(()=>undefined),await localResponse.value.clone().json().catch(()=>undefined));
           this.log('statsig '+(merged?'merged real+dots':'incompatible; using real flags only'));
@@ -72,6 +73,14 @@ export class NativeGateway {
         const upstream=await toReal();
         if(upstream.ok){sendJson(upstream,enableDotsWhamAccounts(await upstream.json()));return;}
         this.log('wham account check real status '+upstream.status);response=upstream;
+      }else if(real&&isAccountSettingsRoute(req.method,url.pathname)){
+        const upstream=await toReal();
+        if(upstream.ok){sendJson(upstream,enableWindowsComputerUse(await upstream.json()));return;}
+        this.log('account settings real status '+upstream.status);response=upstream;
+      }else if(real&&isUserSettingsRoute(req.method,url.pathname)){
+        const upstream=await toReal();
+        if(upstream.ok){sendJson(upstream,enablePersistentReasoningVisibility(await upstream.json()));return;}
+        this.log('user settings real status '+upstream.status);response=upstream;
       }else if(real&&isLocalFirstRoute(url.pathname)){
         const local=await toDots().catch(()=>undefined);
         if(local&&local.ok)response=local;else{if(local)await local.arrayBuffer().catch(()=>undefined);response=await toReal();}
