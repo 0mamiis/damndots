@@ -819,6 +819,14 @@ function codexOrchestratorDropdown(R, children) {
 
 function codexOrchLight(c){return 'color-mix(in srgb, '+c+' 55%, white)'}
 
+/* damndots theme accent for native model picker slider */
+(function(){
+ if(typeof document==='undefined'||document.getElementById('damndots-model-picker-accent-css'))return;
+ var st=document.createElement('style');
+ st.id='damndots-model-picker-accent-css';
+ st.textContent="[class*=\"Menu-\"]:not(:has([data-codex-native-orch-slider])) [class*=\"Range-\"]{background-color:var(--codex-base-accent,var(--codex-theme-accent-color,var(--blue-400))) !important;}[class*=\"Menu-\"]:not(:has([data-codex-native-orch-slider])) [class*=\"ViewToggleEffortLabel-\"][data-accent=\"true\"]{color:light-dark(color-mix(in srgb,var(--codex-base-accent,var(--codex-theme-accent-color,var(--blue-600))) 85%,black),color-mix(in srgb,var(--codex-base-accent,var(--codex-theme-accent-color,var(--blue-100))) 72%,white)) !important;}";
+ (document.head||document.documentElement).appendChild(st);
+})();
 /* damndots wheel control: scrolling over a picker changes thinking level, model, orchestrator mode or Fast. Each action has its own modifier key and the part of the picker (model name, thinking level, mode) it reacts to; see scripts/scroll-controls-settings.cjs */
 (function(){
  if(window.__codexWheelInstalled)return;window.__codexWheelInstalled=1;
