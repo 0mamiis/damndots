@@ -35,3 +35,18 @@ test('original desktop identity is consistent while enrollment and refresh leave
   assert.equal((await get('/backend-api/tbo/one/messages')).text,'User message retains acct_local_orbit and user_local_orbit.');
  }finally{await gateway.close();await new Promise<void>(r=>server.close(()=>r()));await rm(dir,{recursive:true,force:true});}
 });
+test('messaging identity projection prefers live request token and chatgpt-account-id over stale auth.json',async()=>{
+ const {readIdentityFromToken}=await import('../src/native-identity.js');
+ const tok='Bearer '+jwt({'https://api.openai.com/auth':{chatgpt_account_id:'acct-token',user_id:'user-live',chatgpt_account_user_id:'user-live__acct-token',chatgpt_plan_type:'plus'}});
+ const same=readIdentityFromToken(tok,'acct-token');
+ assert.deepEqual(same,{accountId:'acct-token',userId:'user-live',accountUserId:'user-live__acct-token',plan:'plus',structure:'personal'});
+ const switched=readIdentityFromToken(tok,'acct-workspace');
+ assert.deepEqual(switched,{accountId:'acct-workspace',userId:'user-live',accountUserId:'user-live__acct-workspace',plan:'plus',structure:'personal'});
+});
+test('personal accounts project messaging account_user_id to bare userId while workspace accounts keep full accountUserId',async()=>{
+ const {extractAccountIdentities,projectMessagingIdentity}=await import('../src/native-identity.js');
+ const map=extractAccountIdentities({accounts:{a1:{account:{account_id:'a1',account_user_id:'u1__a1',structure:'personal',plan_type:'free'}},a2:{account:{account_id:'a2',account_user_id:'u1__a2',structure:'workspace',plan_type:'team'}}}});
+ const msg={id:'m1',account_user_id:'user_local_orbit',content:{text:'hi'}};
+ assert.equal((projectMessagingIdentity(msg,map.get('a1')!) as any).account_user_id,'u1');
+ assert.equal((projectMessagingIdentity(msg,map.get('a2')!) as any).account_user_id,'u1__a2');
+});

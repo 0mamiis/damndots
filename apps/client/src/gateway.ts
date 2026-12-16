@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import {gatewayCertificates} from './certificates.js';
 import {allowsPlainHttp} from '@dots/contracts/network';
-import {readNativeIdentity,nativeIdentityRoute,messagingIdentityRoute,projectNativeIdentity,projectMessagingIdentity} from './native-identity.js';
+import {type NativeIdentity,extractAccountIdentities,readIdentityFromToken,readNativeIdentity,nativeIdentityRoute,messagingIdentityRoute,projectNativeIdentity,projectMessagingIdentity} from './native-identity.js';
 import {inspectRequest,requestTarget,guardMode,fingerprint} from './request-guard.js';
 import {isDotsRoute,isLocalFirstRoute,isStatsigRoute,isAccountCheckRoute,isWhamAccountCheckRoute,isAccountSettingsRoute,isUserSettingsRoute,isComposerPredictionConfigRoute,mergeStatsig,enableDotsAccount,enableDotsWhamAccounts,enableWindowsComputerUse,enablePersistentReasoningVisibility} from './native-upstream.js';
 interface Tokens {access_token:string;id_token:string;refresh_token:string;}
@@ -16,6 +16,8 @@ export class NativeGateway {
   private wsServer=new WebSocketServer({noServer:true});
   private refreshPromise:Promise<void>|undefined;
   private seen=new Set<string>();
+  private knownAccounts=new Map<string,NativeIdentity>();
+  private lastAccountId:string|undefined;
   constructor(readonly options:GatewayOptions){const u=new URL(options.server);if(u.username||u.password||(u.protocol!=='https:'&&!allowsPlainHttp(u.hostname)))throw new Error('Remote server requires HTTPS, a local SSH tunnel or a Tailscale address');}
   private async save(){await writeFile(join(this.options.dataDir,'client.json'),JSON.stringify(this.state,null,2),{mode:0o600});if(this.options.writeCodexProfile===false)return;const codexHome=(this.options.codexHome??join(this.options.dataDir,'codex-home'));await mkdir(codexHome,{recursive:true});await writeFile(join(codexHome,'auth.json'),JSON.stringify({auth_mode:'chatgpt',OPENAI_API_KEY:null,tokens:{...this.state!.tokens,account_id:'acct_local_orbit'},last_refresh:new Date().toISOString()}),{mode:0o600});
     const configFile=join(codexHome,'config.toml');let config='';try{config=await readFile(configFile,'utf8');}catch{}const port=this.options.port||8000;const lines=[`chatgpt_base_url = "https://localhost:${port}/backend-api"`,`openai_base_url = "https://localhost:${port}/backend-api/codex"`];config=config.replace(/^\s*(?:chatgpt_base_url|openai_base_url)\s*=.*\r?\n/gm,'');await writeFile(configFile,lines.join('\n')+'\n'+config,{mode:0o600});}
@@ -45,6 +47,8 @@ export class NativeGateway {
       if(!(url.pathname.startsWith('/backend-api/')||url.pathname.startsWith('/auth/'))){res.writeHead(404);res.end();return;}
       const buffers:Buffer[]=[];let size=0;for await(const piece of req){size+=piece.length;if(size>48*1024*1024)throw new Error('Request too large');buffers.push(piece);}
       const payload=['GET','HEAD'].includes(req.method||'GET')?undefined:Buffer.concat(buffers),appAuthorization=req.headers.authorization;
+      const reqAccountHeader=typeof req.headers['chatgpt-account-id']==='string'&&req.headers['chatgpt-account-id'].trim()&&req.headers['chatgpt-account-id'].trim()!=='acct_local_orbit'?req.headers['chatgpt-account-id'].trim():undefined;
+      if(reqAccountHeader)this.lastAccountId=reqAccountHeader;
       const base=new Headers();for(const [key,value] of Object.entries(req.headers))if(value!==undefined&&!['host','connection','content-length','cookie','authorization','proxy-authorization','accept-encoding'].includes(key))base.set(key,Array.isArray(value)?value.join(','):value);
       const toDots=async()=>{const headers=new Headers(base);headers.set('authorization','Bearer '+await this.snapshotAccess(connectionState,connectionServer));headers.set('x-dots-client-capabilities','browser-viewer-v1');return fetch(url,{method:req.method,headers,body:payload,redirect:'error'});};
       const toReal=(stripCache=false)=>{const headers=new Headers(base);if(stripCache)headers.delete('x-codex-statsig-cache-v1');if(appAuthorization)headers.set('authorization',appAuthorization);return fetch(new URL(url.pathname+url.search,this.options.upstream),{method:req.method,headers,body:payload,redirect:'manual'});};
@@ -67,11 +71,11 @@ export class NativeGateway {
         else throw new Error('Feature flags are unavailable');
       }else if(real&&isAccountCheckRoute(req.method,url.pathname)){
         const upstream=await toReal();
-        if(upstream.ok){sendJson(upstream,enableDotsAccount(await upstream.json()));return;}
+        if(upstream.ok){const raw=await upstream.json();for(const [k,v] of extractAccountIdentities(raw))this.knownAccounts.set(k,v);if(!this.lastAccountId&&typeof (raw as any)?.default_account_id==="string")this.lastAccountId=(raw as any).default_account_id;sendJson(upstream,enableDotsAccount(raw));return;}
         this.log('account check real status '+upstream.status);response=upstream;
       }else if(real&&isWhamAccountCheckRoute(req.method,url.pathname)){
         const upstream=await toReal();
-        if(upstream.ok){sendJson(upstream,enableDotsWhamAccounts(await upstream.json()));return;}
+        if(upstream.ok){const raw=await upstream.json();for(const [k,v] of extractAccountIdentities(raw))this.knownAccounts.set(k,v);if(!this.lastAccountId&&typeof (raw as any)?.default_account_id==="string")this.lastAccountId=(raw as any).default_account_id;sendJson(upstream,enableDotsWhamAccounts(raw));return;}
         this.log('wham account check real status '+upstream.status);response=upstream;
       }else if(real&&isAccountSettingsRoute(req.method,url.pathname)){
         const upstream=await toReal();
@@ -100,7 +104,7 @@ export class NativeGateway {
         if(url.pathname==='/celsius/ws/user'||url.pathname==='/backend-api/celsius/ws/user'){const body=await response.json();if(response.ok&&typeof body.websocket_url==='string'){const socketUrl=new URL(body.websocket_url);body.websocket_url=`wss://localhost:${port}${socketUrl.pathname}${socketUrl.search}`;}res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(body));return;}
         if(this.options.identityHome&&response.ok&&response.status!==204){
           const isIdentity=nativeIdentityRoute(url.pathname),isMessaging=!isIdentity&&messagingIdentityRoute(url.pathname);
-          if((isIdentity||isMessaging)&&(response.headers.get('content-type')||'').includes('json')){const identity=await readNativeIdentity(this.options.identityHome);if(identity){const body=await response.json();res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(isIdentity?projectNativeIdentity(body,identity):projectMessagingIdentity(body,identity)));return;}}
+          if((isIdentity||isMessaging)&&(response.headers.get('content-type')||'').includes('json')){const activeAcct=reqAccountHeader||this.lastAccountId;const fromKnown=activeAcct?this.knownAccounts.get(activeAcct):undefined;const fromTok=readIdentityFromToken(appAuthorization,activeAcct);const fromHome=await readNativeIdentity(this.options.identityHome);const identity=fromKnown||fromTok||(fromHome&&activeAcct&&activeAcct!==fromHome.accountId?{...fromHome,accountId:activeAcct,accountUserId:fromHome.userId+'__'+activeAcct}:fromHome);if(identity){const body=await response.json();res.writeHead(response.status,responseHeaders);res.end(JSON.stringify(isIdentity?projectNativeIdentity(body,identity):projectMessagingIdentity(body,identity)));return;}}
         }
       }
       if(this.options.trace&&/settings\/(user|voices)/.test(url.pathname)){try{this.log('RESP '+url.pathname+' '+(await response.clone().text()).slice(0,900));}catch{}}res.writeHead(response.status,responseHeaders);if(response.body){const closed=new Promise<void>(r=>res.once('close',r));for await(const chunk of response.body as any){if(res.destroyed)break;if(!res.write(Buffer.from(chunk)))await Promise.race([new Promise<void>(r=>res.once('drain',r)),closed]);}}res.end();
