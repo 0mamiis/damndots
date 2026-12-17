@@ -1,6 +1,6 @@
 {
   "name": "@dots/dashboard",
-  "version": "0.3.81",
+  "version": "0.3.82",
   "private": true,
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3000",
