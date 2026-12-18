@@ -56,10 +56,10 @@ function rspackDialogs(source){
  while((hm=head.exec(source))){
   const open=source.indexOf('(',hm.index+(hm[0].includes('.qf)')?hm[0].indexOf(').qf)')+5:hm[0].indexOf('.q(')+2));let d=0,i=open;
   for(;i<source.length;i++){const c=source[i];if(c==='(')d++;else if(c===')'){d--;if(!d)break;}}
-  const call=source.slice(hm.index,i+1);const go=call.match(/onContinueWithFullAccess:([\w$]+),/);
-  if(go&&call.includes('onContinueWithFallback:'))spans.push([hm.index,i+1,go[1]]);
+  const call=source.slice(hm.index,i+1);const go=call.match(/onContinueWithFullAccess:([^,}]+),onContinueWithFallback:/);
+  if(go)spans.push([hm.index,i+1,go[1]]);
  }
- for(const [st,en,go] of spans.reverse()){done++;source=source.slice(0,st)+'(window.__damndotsHideDialogs===true?'+go+'():'+source.slice(st,en)+')'+source.slice(en);}
+ for(const [st,en,go] of spans.reverse()){done++;source=source.slice(0,st)+'(window.__damndotsHideDialogs===true?('+go+')():'+source.slice(st,en)+')'+source.slice(en);}
  // Full-access confirm: (0,X.qf)(host,Cmp,{conversationId:C,onConfirm:HANDLER}); take the whole call by balancing parentheses.
  {const h2=/(?:\(0,([\w$]+)\.qf\)|([\w$]+)\.q)\(([\w$]+),([\w$]+(?:\.[\w$]+)?),\{conversationId:([\w$]+),onConfirm:/g;let m2;const sp=[];
   while((m2=h2.exec(source))){
