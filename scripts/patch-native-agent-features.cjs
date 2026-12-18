@@ -18,8 +18,8 @@ function wrapTurnRequest(s){
   const durable=hosts[0][2].match(/\|\|(\w+)\.mode===/);if(!durable)throw Error('Native durable boundary missing');
   return s.replace(hosts[0][0],()=>hosts[0][1]+'=codexOrchestratorTurn('+hosts[0][2]+',('+durable[1]+'.mode==='+BT+'durable'+BT+'?true:null),'+cv[0][1]+'?.latestReasoningEffort,'+cv[0][1]+')');
  }
- const compact=[...s.matchAll(/((?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+|[\w$]+)\(e\.getHostId\(\)\)\|\|"durable"===([\w$]+)\.mode\?[\w$]+:(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+|[\w$]+)\([\w$]+,e\.requestClient\.getAppServerVersion\(\)\))/g)];
- if(compact.length===1){const full=compact[0][1],conv=compact[0][2];return s.replace(full,()=>'codexOrchestratorTurn('+full+',('+conv+'.mode==="durable"?true:null),'+conv+'?.latestReasoningEffort,'+conv+')');}
+ const compact=[...s.matchAll(/((?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+|[\w$]+)\(([\w$]+)\.getHostId\(\)\)\|\|"durable"===([\w$]+)\.mode\?[\w$]+:(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+|[\w$]+)\([\w$]+,\2\.requestClient\.getAppServerVersion\(\)\))/g)];
+ if(compact.length===1){const full=compact[0][1],conv=compact[0][3];return s.replace(full,()=>'codexOrchestratorTurn('+full+',('+conv+'.mode==="durable"?true:null),'+conv+'?.latestReasoningEffort,'+conv+')');}
  const modern=[...s.matchAll(/(\w+\(e\.getHostId\(\)\)\|\|(\w+)\.mode===\x60durable\x60\?\w+:\w+\(\w+,e\.requestClient\.getAppServerVersion\(\)\))/g)];
  if(modern.length!==1)throw Error('Unsupported native turn request boundary');
  const full=modern[0][1],conv=modern[0][2];
