@@ -53,7 +53,26 @@ for(const n of menuHits)patch('webview/assets/async/'+n,s=>{
  s=legacy?s.replace(anchor,()=>item+anchor):s.replace(rowsRe,(_,head,comma)=>head+item+comma);
  return s+'\n/* damndots-remote-menu */';
 });
-for(const n of gateHits)if(n!==hits[0]&&!menuHits.includes(n))patch('webview/assets/async/'+n,s=>s.includes('/* damndots-remote-gate */')?s:s.replace(gateRe,'!0')+'\n/* damndots-remote-gate */');
+// Codex 26.1218: the location menu is a searchable combobox that also lists local projects. Its component reuses the
+// remote icon's import name for a local variable, so the row is built by a function outside the component.
+const comboHits=Object.keys(assets).filter(n=>/\.js$/.test(n)&&assets[n].size<2.5e7&&n!==hits[0]&&!menuHits.includes(n)).filter(n=>{const s=body.subarray(+assets[n].offset,+assets[n].offset+assets[n].size).toString();return s.includes('composer.newTask.searchCloudPlaceholder')&&s.includes('onLocalProjectSelected:');});
+if(comboHits.length>1)throw Error('Ambiguous location combobox');
+for(const n of comboHits)patch('webview/assets/async/'+n,s=>{
+ if(s.includes('/* damndots-remote-menu */'))return s;
+ const row=s.match(/\(0,([\w$]+)\.jsx\)\(([\w$]+)\.G\.Item,\{value:"local",leftIconAsset:/),icon=s.match(/remote:([\w$]+)\.t,computer:/),run=s.match(/value:"manage-computers",leftIconAsset:[\w$]+\.[\w$]+,onSelect:\(\)=>([\w$]+)\(/);
+ const tail=/,(![\w$]+&&[\w$]+&&[\w$]+\(\)\]\}\)),/g,tails=[...s.matchAll(tail)];
+ if(!row||!icon||!run||tails.length!==1)throw Error('Location combobox changed');
+ const owner=[...s.slice(0,tails[0].index).matchAll(/\}function [\w$]+\(e\)\{/g)].pop();
+ if(!owner)throw Error('Location combobox component not found');
+ const label='(/^tr/i.test(navigator.language)?"Uzak makine":"Remote machine")';
+ const open='()=>{const q=()=>document.querySelector(\'[data-composer-navigation-target="workspace-project"]\'),go=()=>{const b=q();b&&b.getAttribute(\'aria-expanded\')!==\'true\'&&b.click()};setTimeout(go,250);setTimeout(go,700)}';
+ const helper='function damndotsRemoteMachineItem(run){return(0,'+row[1]+'.jsx)('+row[2]+'.G.Item,{value:"damndots-remote-machine",leftIconAsset:'+icon[1]+'.t,onSelect:()=>run('+open+'),children:'+label+'},"damndots-remote-machine")}';
+ const cut=owner.index+1;
+ s=s.replace(tail,(_,rest)=>',damndotsRemoteMachineItem('+run[1]+'),'+rest+',');
+ s=s.slice(0,cut)+helper+s.slice(cut);
+ return s.replace(gateRe,'!0')+'\n/* damndots-remote-menu */';
+});
+for(const n of gateHits)if(n!==hits[0]&&!comboHits.includes(n)&&!menuHits.includes(n))patch('webview/assets/async/'+n,s=>s.includes('/* damndots-remote-gate */')?s:s.replace(gateRe,'!0')+'\n/* damndots-remote-gate */');
 const json=Buffer.from(JSON.stringify(meta)),payload=(4+json.length+3)&~3,pickle=Buffer.alloc(4+payload),head=Buffer.alloc(8);pickle.writeUInt32LE(payload);pickle.writeUInt32LE(json.length,4);json.copy(pickle,8);head.writeUInt32LE(4);head.writeUInt32LE(pickle.length,4);
 const result=Buffer.concat([head,pickle,body,...changed.map(x=>x.bytes)]),exe=fs.readFileSync(path.join(root,'ChatGPT.exe')),needle=Buffer.from(hash(oldHeader)),at=exe.indexOf(needle);if(at<0||exe.indexOf(needle,at+1)>=0)throw Error('EXE integrity anchor changed');Buffer.from(hash(json)).copy(exe,at);
 fs.writeFileSync(file,result);fs.writeFileSync(path.join(root,'ChatGPT.exe'),exe);
